@@ -33,7 +33,7 @@ export class AppError extends Error {
      */
     readonly detail?: Record<string, unknown>;
 
-    constructor(payload: ErrorPayload, detail?: Record<string, unknown>) {
+    private constructor(payload: ErrorPayload, detail?: Record<string, unknown>) {
         super(payload.message);
         this.name = 'AppError';
         this.code = payload.code;
@@ -41,6 +41,49 @@ export class AppError extends Error {
         this.platform = payload.platform;
         this.path = payload.path;
         this.detail = detail;
+    }
+
+    /** A local argument that violates the declared CLI contract. */
+    static invalidArgument(message: string): AppError {
+        return new AppError({ code: 'invalid_argument', message });
+    }
+
+    /**
+     * Wraps one failure reported by the native boundary.
+     *
+     * The native `code` and `detail` decide the branch: a thrown `Error` with a
+     * non-empty string code keeps that code, everything else lands on
+     * `native_unavailable` or `internal_error` so no branch parses prose.
+     */
+    static fromNativeError(value: unknown): AppError {
+        if (value instanceof AppError) return value;
+        const message = value instanceof Error ? value.message : String(value);
+        if (value instanceof Error) {
+            const native = value as Error & { code?: unknown; detail?: unknown };
+            if (typeof native.code === 'string' && native.code !== '') {
+                const detail = isRecord(native.detail) ? native.detail : undefined;
+                return new AppError(
+                    {
+                        code: native.code,
+                        ...(typeof detail?.capability === 'string' ? { capability: detail.capability } : {}),
+                        ...(typeof detail?.platform === 'string' ? { platform: detail.platform } : {}),
+                        ...(typeof detail?.path === 'string' ? { path: detail.path } : {}),
+                        message: typeof detail?.message === 'string' ? detail.message : message,
+                    },
+                    detail,
+                );
+            }
+        }
+        const lower = message.toLowerCase();
+        if (lower.includes('cannot find module') || lower.includes('no native binding')) {
+            return new AppError({
+                code: 'native_unavailable',
+                message:
+                    `${message}\nRun \`pnpm run build:napi\` from the repository root, ` +
+                    'or install the matching platform package.',
+            });
+        }
+        return new AppError({ code: 'internal_error', message });
     }
 
     /** Exit code derived from the structured payload, on the engine `EXIT` contract. */
@@ -91,32 +134,5 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * never have to parse prose.
  */
 export function fromNativeError(value: unknown): AppError {
-    if (value instanceof AppError) return value;
-    const message = value instanceof Error ? value.message : String(value);
-    if (value instanceof Error) {
-        const native = value as Error & { code?: unknown; detail?: unknown };
-        if (typeof native.code === 'string' && native.code !== '') {
-            const detail = isRecord(native.detail) ? native.detail : undefined;
-            return new AppError(
-                {
-                    code: native.code,
-                    ...(typeof detail?.capability === 'string' ? { capability: detail.capability } : {}),
-                    ...(typeof detail?.platform === 'string' ? { platform: detail.platform } : {}),
-                    ...(typeof detail?.path === 'string' ? { path: detail.path } : {}),
-                    message: typeof detail?.message === 'string' ? detail.message : message,
-                },
-                detail,
-            );
-        }
-    }
-    const lower = message.toLowerCase();
-    if (lower.includes('cannot find module') || lower.includes('no native binding')) {
-        return new AppError({
-            code: 'native_unavailable',
-            message:
-                `${message}\nRun \`pnpm run build:napi\` from the repository root, ` +
-                'or install the matching platform package.',
-        });
-    }
-    return new AppError({ code: 'internal_error', message });
+    return AppError.fromNativeError(value);
 }

@@ -60,7 +60,7 @@ function integerOption(options: ParsedOptions, key: string): number | undefined 
     if (raw === undefined) return undefined;
     const value = Number(raw);
     if (!Number.isInteger(value) || value < 0) {
-        throw new AppError({ code: 'invalid_argument', message: `\`--${key}\` must be a non-negative integer` });
+        throw AppError.invalidArgument(`\`--${key}\` must be a non-negative integer`);
     }
     return value;
 }
@@ -97,7 +97,7 @@ function bootstrap(options: ParsedOptions): void {
     const mapping = runtime.audit?.actor;
     const kind = actorValue(mapping?.kind, stringOption(options, 'actor-kind'), 'WAE_ACTOR_KIND', 'user');
     if (kind !== 'user' && kind !== 'agent') {
-        throw new AppError({ code: 'invalid_argument', message: '`--actor-kind` must be `user` or `agent`' });
+        throw AppError.invalidArgument('`--actor-kind` must be `user` or `agent`');
     }
     configureAudit({
         actorKind: kind,
