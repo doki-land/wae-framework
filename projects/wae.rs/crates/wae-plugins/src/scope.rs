@@ -8,7 +8,9 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{ErrorCode, PluginError};
+#[cfg(test)]
+use crate::error::ErrorCode;
+use crate::error::{PluginError, PluginErrorKind, ScopeField, ScopeInvalidReason, ScopeViolationReason};
 
 /// `scope.maxDepth` 默认值。
 pub const DEFAULT_SCOPE_MAX_DEPTH: u8 = 6;
@@ -105,42 +107,42 @@ pub struct PathFacts {
 /// 校验清单里的作用域字段。
 pub fn validate_manifest_scope(scope: &ManifestScope) -> Result<(), PluginError> {
     if scope.roots.is_empty() {
-        return Err(invalid("roots_empty", "`scope.roots` must not be empty"));
+        return Err(invalid(ScopeInvalidReason::RootsEmpty));
     }
     if scope.roots.len() > 8 {
-        return Err(invalid("too_many_roots", "`scope.roots` allows at most 8 entries"));
+        return Err(invalid(ScopeInvalidReason::TooManyRoots { actual: scope.roots.len(), limit: 8 }));
     }
     for root in &scope.roots {
-        check_relative_pattern(root, "root")?;
+        check_relative_pattern(root, ScopeField::Root)?;
         if root.contains('*') || root.contains('?') || root.contains('[') || root.contains(']') {
-            return Err(invalid("glob_root", "`scope.roots` must not contain glob characters"));
+            return Err(invalid(ScopeInvalidReason::GlobRoot { root: root.clone() }));
         }
     }
     if scope.excludes.len() > 64 {
-        return Err(invalid("too_many_excludes", "`scope.excludes` allows at most 64 entries"));
+        return Err(invalid(ScopeInvalidReason::TooManyExcludes { actual: scope.excludes.len(), limit: 64 }));
     }
     for exclude in &scope.excludes {
-        check_relative_pattern(exclude, "exclude")?;
+        check_relative_pattern(exclude, ScopeField::Exclude)?;
     }
     if !(1..=32).contains(&scope.max_depth) {
-        return Err(invalid("depth_out_of_range", "`scope.maxDepth` must be between 1 and 32"));
+        return Err(invalid(ScopeInvalidReason::DepthOutOfRange { actual: scope.max_depth }));
     }
     if scope.max_bytes == 0 || scope.max_bytes > MAX_SCOPE_BYTES {
-        return Err(invalid("bytes_out_of_range", "`scope.maxBytes` must be between 1 and 2^53"));
+        return Err(invalid(ScopeInvalidReason::BytesOutOfRange { actual: scope.max_bytes }));
     }
     Ok(())
 }
 
-fn check_relative_pattern(value: &str, field: &str) -> Result<(), PluginError> {
+fn check_relative_pattern(value: &str, field: ScopeField) -> Result<(), PluginError> {
     let path = Path::new(value);
     if value.is_empty() {
-        return Err(invalid("empty_path", format!("`scope.{field}` must not be empty")));
+        return Err(invalid(ScopeInvalidReason::EmptyPath { field }));
     }
     if path.is_absolute() || value.starts_with("\\\\") || has_drive_prefix(value) {
-        return Err(invalid("absolute_path", format!("`scope.{field}` must be relative")));
+        return Err(invalid(ScopeInvalidReason::AbsolutePath { field }));
     }
     if path.components().any(|component| matches!(component, Component::ParentDir)) {
-        return Err(invalid("parent_escape", format!("`scope.{field}` must not contain `..`")));
+        return Err(invalid(ScopeInvalidReason::ParentEscape { field }));
     }
     Ok(())
 }
@@ -150,8 +152,12 @@ fn has_drive_prefix(value: &str) -> bool {
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
-fn invalid(reason: &str, message: impl Into<String>) -> PluginError {
-    PluginError::new(ErrorCode::ScopeInvalid, reason, message)
+fn invalid(reason: ScopeInvalidReason) -> PluginError {
+    PluginError::new(PluginErrorKind::ScopeInvalid(reason))
+}
+
+fn violation(reason: ScopeViolationReason) -> PluginError {
+    PluginError::new(PluginErrorKind::ScopeViolation(reason))
 }
 
 /// 计算请求与插件作用域的交集。
@@ -160,7 +166,7 @@ fn invalid(reason: &str, message: impl Into<String>) -> PluginError {
 /// 两者中更深的一侧，绝不把插件根扩到请求根之外。
 pub fn resolve(scope: &ManifestScope, request: &ScanScope, project_root: &Path) -> Result<ScopeResolution, PluginError> {
     if request.roots.is_empty() {
-        return Err(invalid("request_roots_empty", "scan request must declare at least one root"));
+        return Err(invalid(ScopeInvalidReason::RequestRootsEmpty));
     }
 
     let mut roots = Vec::new();
@@ -230,24 +236,24 @@ impl ResolvedScope {
     pub fn accepts(&self, path: &Path, facts: PathFacts) -> Result<(), PluginError> {
         let Some(root) = self.roots.iter().find(|root| path.starts_with(&root.path))
         else {
-            return Err(PluginError::new(ErrorCode::ScopeViolation, "out_of_root", "candidate is outside the declared roots"));
+            return Err(violation(ScopeViolationReason::OutOfRoot { path: path.to_string_lossy().into_owned() }));
         };
 
         let relative = path.strip_prefix(&root.path).unwrap_or(path);
         let depth = relative.components().filter(|component| matches!(component, Component::Normal(_))).count();
         if depth > self.max_depth as usize {
-            return Err(PluginError::new(ErrorCode::ScopeViolation, "exceeds_depth", "candidate exceeds `maxDepth`"));
+            return Err(violation(ScopeViolationReason::ExceedsDepth { depth, max_depth: self.max_depth }));
         }
         if facts.size_bytes > self.max_bytes {
-            return Err(PluginError::new(ErrorCode::ScopeViolation, "exceeds_bytes", "candidate exceeds `maxBytes`"));
+            return Err(violation(ScopeViolationReason::ExceedsBytes { size_bytes: facts.size_bytes, max_bytes: self.max_bytes }));
         }
         if facts.symlink {
-            return Err(PluginError::new(ErrorCode::ScopeViolation, "symlink", "candidate is a symlink and is not followed"));
+            return Err(violation(ScopeViolationReason::Symlink { path: path.to_string_lossy().into_owned() }));
         }
 
         let relative = slash_path(relative);
-        if root.excludes.iter().any(|pattern| glob_match(pattern, &relative)) {
-            return Err(PluginError::new(ErrorCode::ScopeViolation, "excluded", "candidate matches an exclude pattern"));
+        if let Some(pattern) = root.excludes.iter().find(|pattern| glob_match(pattern, &relative)) {
+            return Err(violation(ScopeViolationReason::Excluded { path: path.to_string_lossy().into_owned(), pattern: pattern.clone() }));
         }
         Ok(())
     }
@@ -293,10 +299,10 @@ mod tests {
 
     #[test]
     fn rejects_absolute_and_parent_roots() {
-        assert_eq!(validate_manifest_scope(&scope(vec!["C:/work"], vec![], 6, 100)).unwrap_err().reason, "absolute_path");
-        assert_eq!(validate_manifest_scope(&scope(vec!["../outside"], vec![], 6, 100)).unwrap_err().reason, "parent_escape");
-        assert_eq!(validate_manifest_scope(&scope(vec!["src/**"], vec![], 6, 100)).unwrap_err().reason, "glob_root");
-        assert_eq!(validate_manifest_scope(&scope(vec![], vec![], 6, 100)).unwrap_err().reason, "roots_empty");
+        assert_eq!(validate_manifest_scope(&scope(vec!["C:/work"], vec![], 6, 100)).unwrap_err().reason(), "absolute_path");
+        assert_eq!(validate_manifest_scope(&scope(vec!["../outside"], vec![], 6, 100)).unwrap_err().reason(), "parent_escape");
+        assert_eq!(validate_manifest_scope(&scope(vec!["src/**"], vec![], 6, 100)).unwrap_err().reason(), "glob_root");
+        assert_eq!(validate_manifest_scope(&scope(vec![], vec![], 6, 100)).unwrap_err().reason(), "roots_empty");
     }
 
     #[test]
@@ -322,8 +328,8 @@ mod tests {
             panic!("expected active scope");
         };
         let error = resolved.accepts(Path::new("C:/work/other/file"), PathFacts { size_bytes: 4, symlink: false }).unwrap_err();
-        assert_eq!(error.code, ErrorCode::ScopeViolation);
-        assert_eq!(error.reason, "out_of_root");
+        assert_eq!(error.code(), ErrorCode::ScopeViolation);
+        assert_eq!(error.reason(), "out_of_root");
     }
 
     #[test]
@@ -337,11 +343,14 @@ mod tests {
         };
         let facts = PathFacts { size_bytes: 8, symlink: false };
         assert!(resolved.accepts(Path::new("C:/work/a/b"), facts).is_ok());
-        assert_eq!(resolved.accepts(Path::new("C:/work/a/b/c"), facts).unwrap_err().reason, "exceeds_depth");
-        assert_eq!(resolved.accepts(Path::new("C:/work/vendor/a"), facts).unwrap_err().reason, "excluded");
-        assert_eq!(resolved.accepts(Path::new("C:/work/a.tmp"), facts).unwrap_err().reason, "excluded");
-        assert_eq!(resolved.accepts(Path::new("C:/work/a"), PathFacts { size_bytes: 9, symlink: false }).unwrap_err().reason, "exceeds_bytes");
-        assert_eq!(resolved.accepts(Path::new("C:/work/a"), PathFacts { size_bytes: 1, symlink: true }).unwrap_err().reason, "symlink");
+        assert_eq!(resolved.accepts(Path::new("C:/work/a/b/c"), facts).unwrap_err().reason(), "exceeds_depth");
+        assert_eq!(resolved.accepts(Path::new("C:/work/vendor/a"), facts).unwrap_err().reason(), "excluded");
+        assert_eq!(resolved.accepts(Path::new("C:/work/a.tmp"), facts).unwrap_err().reason(), "excluded");
+        assert_eq!(
+            resolved.accepts(Path::new("C:/work/a"), PathFacts { size_bytes: 9, symlink: false }).unwrap_err().reason(),
+            "exceeds_bytes"
+        );
+        assert_eq!(resolved.accepts(Path::new("C:/work/a"), PathFacts { size_bytes: 1, symlink: true }).unwrap_err().reason(), "symlink");
     }
 
     #[test]

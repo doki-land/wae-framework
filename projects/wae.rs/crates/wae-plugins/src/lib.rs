@@ -20,7 +20,10 @@ pub use candidate::{
     Attribution, AttributionSource, CANDIDATE_SCHEMA, CandidateSet, CoreDecision, DecisionStatus, EvidenceFacts, EvidenceMap, EvidenceValue,
     FileType, PluginCandidate, ScopeViolation, recompute_evidence, verify_attribution, verify_evidence,
 };
-pub use error::{EXIT_DEGRADED, EXIT_FAILURE, EXIT_OK, ErrorCode, PluginError, PluginFailure};
+pub use error::{
+    EXIT_DEGRADED, EXIT_FAILURE, EXIT_OK, ErrorCode, ErrorParams, EvidenceReason, IoReason, ManifestParseReason, ManifestReason, PluginError,
+    PluginErrorKind, PluginFailure, RuleConflictReason, ScopeField, ScopeInvalidReason, ScopeViolationReason, VersionReason,
+};
 pub use manifest::{
     BUILTIN_NAMESPACE, EVIDENCE_FIELDS, LoadedPack, MANIFEST_FILE, MatchCondition, PLUGIN_SCHEMA, PackContext, PluginKind, PluginManifest,
     PluginOrigin, PluginSource, Rule, RuleKind, RuleMatch, load_pack, validate_manifest,

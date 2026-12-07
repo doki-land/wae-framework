@@ -14,8 +14,10 @@ use serde::{
     ser::Serializer,
 };
 
+#[cfg(test)]
+use crate::error::ErrorCode;
 use crate::{
-    error::{ErrorCode, PluginError},
+    error::{EvidenceReason, PluginError, PluginErrorKind},
     manifest::{Disposition, PluginManifest, Rule},
     scope::{PathFacts, ResolvedScope},
 };
@@ -249,7 +251,7 @@ impl ScopeViolation {
             rule_id: attribution.rule_id.clone(),
             declared_path: path.clone(),
             actual_path: path,
-            reason: error.reason.clone(),
+            reason: error.reason().to_owned(),
         }
     }
 }
@@ -269,7 +271,7 @@ pub fn recompute_evidence(fields: &[String], facts: &EvidenceFacts, attribution:
             "ruleId" => EvidenceValue::Text(attribution.rule_id.clone()),
             "pluginId" => EvidenceValue::Text(attribution.plugin_id.clone()),
             other => {
-                return Err(evidence_mismatch("unsupported_evidence", format!("evidence field `{other}` is outside the whitelist")));
+                return Err(evidence_mismatch(EvidenceReason::UnsupportedField { field: other.to_owned() }));
             }
         };
         map.insert(field.clone(), value);
@@ -282,10 +284,10 @@ pub fn verify_evidence(claims: &EvidenceMap, recomputed: &EvidenceMap) -> Result
     for (field, claimed) in claims {
         let Some(expected) = recomputed.get(field)
         else {
-            return Err(evidence_mismatch("missing_fact", format!("core did not recompute evidence field `{field}`")));
+            return Err(evidence_mismatch(EvidenceReason::MissingFact { field: field.clone() }));
         };
         if claimed != expected {
-            return Err(evidence_mismatch(mismatch_reason(field), format!("evidence field `{field}` differs from the recomputed fact")));
+            return Err(evidence_mismatch(EvidenceReason::ClaimMismatch { field: field.clone() }));
         }
     }
     Ok(())
@@ -299,23 +301,8 @@ pub fn verify_attribution(attribution: &Attribution, facts: &EvidenceFacts) -> R
     Ok(recomputed)
 }
 
-fn mismatch_reason(field: &str) -> &'static str {
-    match field {
-        "path" => "path_mismatch",
-        "anchor" => "anchor_mismatch",
-        "sizeBytes" => "size_mismatch",
-        "mtimeDays" => "mtime_mismatch",
-        "fileType" => "file_type_mismatch",
-        "symlink" => "symlink_mismatch",
-        "domain" => "domain_mismatch",
-        "ruleId" => "rule_id_mismatch",
-        "pluginId" => "plugin_id_mismatch",
-        _ => "unsupported_evidence",
-    }
-}
-
-fn evidence_mismatch(reason: &str, message: impl Into<String>) -> PluginError {
-    PluginError::new(ErrorCode::EvidenceMismatch, reason, message)
+fn evidence_mismatch(reason: EvidenceReason) -> PluginError {
+    PluginError::new(PluginErrorKind::EvidenceMismatch(reason))
 }
 
 /// 单包内的候选聚合。超预算即整包失败，不做静默截断。
@@ -351,11 +338,7 @@ impl CandidateSet {
             return Ok(());
         }
         if self.entries.len() >= self.limit {
-            return Err(PluginError::new(
-                ErrorCode::CandidateLimit,
-                "candidate_limit",
-                format!("pack exceeded the candidate budget of {}", self.limit),
-            ));
+            return Err(PluginError::new(PluginErrorKind::CandidateLimit { limit: self.limit }));
         }
         self.entries.insert(path, vec![attribution]);
         Ok(())
@@ -476,14 +459,14 @@ mod tests {
         let mut claims = EvidenceMap::new();
         claims.insert("sizeBytes".to_owned(), EvidenceValue::Integer(7));
         let error = verify_attribution(&attribution(claims), &facts()).unwrap_err();
-        assert_eq!(error.code, ErrorCode::EvidenceMismatch);
-        assert_eq!(error.reason, "size_mismatch");
+        assert_eq!(error.code(), ErrorCode::EvidenceMismatch);
+        assert_eq!(error.reason(), "size_mismatch");
     }
 
     #[test]
     fn unsupported_evidence_field_is_rejected() {
         let error = recompute_evidence(&["contentHash".to_owned()], &facts(), &attribution(EvidenceMap::new())).unwrap_err();
-        assert_eq!(error.reason, "unsupported_evidence");
+        assert_eq!(error.reason(), "unsupported_evidence");
     }
 
     #[test]
@@ -502,8 +485,8 @@ mod tests {
         let mut set = CandidateSet::new(1);
         set.insert("C:/work/a", attribution(EvidenceMap::new())).unwrap();
         let error = set.insert("C:/work/b", attribution(EvidenceMap::new())).unwrap_err();
-        assert_eq!(error.code, ErrorCode::CandidateLimit);
-        assert_eq!(error.reason, "candidate_limit");
+        assert_eq!(error.code(), ErrorCode::CandidateLimit);
+        assert_eq!(error.reason(), "candidate_limit");
         assert_eq!(set.len(), 1);
     }
 

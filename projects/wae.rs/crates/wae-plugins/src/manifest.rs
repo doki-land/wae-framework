@@ -11,8 +11,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+use crate::error::ErrorCode;
 use crate::{
-    error::{ErrorCode, PluginError},
+    error::{IoReason, ManifestParseReason, ManifestReason, PluginError, PluginErrorKind, RuleConflictReason, VersionReason},
     scope::{ManifestScope, validate_manifest_scope},
 };
 
@@ -73,7 +75,7 @@ impl PluginKind {
 }
 
 fn kind_unsupported(value: &str) -> PluginError {
-    PluginError::new(ErrorCode::KindUnsupported, "kind_unsupported", format!("plugin kind `{value}` is not supported, only `rules`"))
+    PluginError::new(PluginErrorKind::KindUnsupported { kind: value.to_owned() })
 }
 
 /// 清单来源块。
@@ -177,26 +179,17 @@ impl MatchCondition {
         }
         let Some(name) = names.first().copied()
         else {
-            return Err(manifest_invalid(
-                "empty_match_condition",
-                format!("rule `{rule_id}` declares a matcher condition without any matcher"),
-            ));
+            return Err(manifest_invalid(ManifestReason::EmptyMatchCondition { rule_id: rule_id.to_owned() }));
         };
         if names.len() > 1 {
-            return Err(manifest_invalid(
-                "match_condition_conflict",
-                format!("rule `{rule_id}` declares more than one matcher in one condition"),
-            ));
+            return Err(manifest_invalid(ManifestReason::MatchConditionConflict { rule_id: rule_id.to_owned() }));
         }
 
         match name {
             "type" => {
                 let value = self.entry_type.as_deref().unwrap_or_default();
                 if !matches!(value, "file" | "directory") {
-                    return Err(manifest_invalid(
-                        "invalid_match_value",
-                        format!("rule `{rule_id}` declares `type` other than `file` or `directory`"),
-                    ));
+                    return Err(manifest_invalid(ManifestReason::InvalidMatchType { rule_id: rule_id.to_owned() }));
                 }
             }
             "nameEquals" => check_scalar(self.name_equals.as_deref(), rule_id, "nameEquals")?,
@@ -212,7 +205,7 @@ impl MatchCondition {
 
 fn check_scalar(value: Option<&str>, rule_id: &str, matcher: &str) -> Result<(), PluginError> {
     if value.is_some_and(|value| value.is_empty()) {
-        return Err(manifest_invalid("empty_match_value", format!("rule `{rule_id}` declares an empty `{matcher}`")));
+        return Err(manifest_invalid(ManifestReason::EmptyScalarMatchValue { rule_id: rule_id.to_owned(), matcher: matcher.to_owned() }));
     }
     Ok(())
 }
@@ -223,13 +216,15 @@ fn check_enum(values: Option<&[String]>, rule_id: &str, matcher: &str) -> Result
         return Ok(());
     };
     if values.len() > MAX_ENUM_ENTRIES {
-        return Err(manifest_invalid(
-            "too_many_match_values",
-            format!("rule `{rule_id}` declares more than {MAX_ENUM_ENTRIES} `{matcher}` entries"),
-        ));
+        return Err(manifest_invalid(ManifestReason::TooManyMatchValues {
+            rule_id: rule_id.to_owned(),
+            matcher: matcher.to_owned(),
+            actual: values.len(),
+            limit: MAX_ENUM_ENTRIES,
+        }));
     }
     if values.iter().any(|value| value.is_empty()) {
-        return Err(manifest_invalid("empty_match_value", format!("rule `{rule_id}` declares an empty `{matcher}` entry")));
+        return Err(manifest_invalid(ManifestReason::EmptyEnumMatchValue { rule_id: rule_id.to_owned(), matcher: matcher.to_owned() }));
     }
     Ok(())
 }
@@ -314,66 +309,68 @@ pub struct LoadedPack {
 
 /// 读取并校验一个插件包；任何失败都拒绝整包。
 pub fn load_pack(dir: &Path, context: &PackContext<'_>) -> Result<LoadedPack, PluginError> {
-    let metadata = fs::symlink_metadata(dir).map_err(|error| io_failed("pack_unreadable", format!("cannot read pack directory: {error}")))?;
+    let metadata = fs::symlink_metadata(dir).map_err(|error| io_failed(IoReason::PackUnreadable { detail: error.to_string() }))?;
     let file_type = metadata.file_type();
     if file_type.is_symlink() {
-        return Err(manifest_invalid("symlink_pack", "pack directory must not be a symlink or junction"));
+        return Err(manifest_invalid(ManifestReason::SymlinkPack));
     }
     if !file_type.is_dir() {
-        return Err(manifest_invalid("pack_not_directory", "pack path must be a directory"));
+        return Err(manifest_invalid(ManifestReason::PackNotDirectory));
     }
 
     let manifest_path = dir.join(MANIFEST_FILE);
-    let manifest_meta = fs::symlink_metadata(&manifest_path)
-        .map_err(|error| io_failed("manifest_missing", format!("cannot read `{MANIFEST_FILE}`: {error}")))?;
+    let manifest_meta =
+        fs::symlink_metadata(&manifest_path).map_err(|error| io_failed(IoReason::ManifestMissing { detail: error.to_string() }))?;
     let manifest_type = manifest_meta.file_type();
     if manifest_type.is_symlink() {
-        return Err(manifest_invalid("symlink_manifest", format!("`{MANIFEST_FILE}` must not be a symlink")));
+        return Err(manifest_invalid(ManifestReason::SymlinkManifest));
     }
     if !manifest_type.is_file() {
-        return Err(manifest_invalid("manifest_not_file", format!("`{MANIFEST_FILE}` must be a regular file")));
+        return Err(manifest_invalid(ManifestReason::ManifestNotFile));
     }
 
-    let bytes =
-        fs::read(&manifest_path).map_err(|error| io_failed("manifest_unreadable", format!("cannot read `{MANIFEST_FILE}`: {error}")))?;
+    let bytes = fs::read(&manifest_path).map_err(|error| io_failed(IoReason::ManifestUnreadable { detail: error.to_string() }))?;
     let manifest = parse_manifest(&bytes)?;
     validate_manifest(&manifest, context)?;
 
-    let dir = fs::canonicalize(dir).map_err(|error| io_failed("pack_unresolved", format!("cannot resolve pack directory: {error}")))?;
+    let dir = fs::canonicalize(dir).map_err(|error| io_failed(IoReason::PackUnresolved { detail: error.to_string() }))?;
     Ok(LoadedPack { manifest, dir, manifest_bytes: bytes })
 }
 
 fn parse_manifest(bytes: &[u8]) -> Result<PluginManifest, PluginError> {
-    let text = std::str::from_utf8(bytes).map_err(|_| manifest_invalid("non_utf8", format!("`{MANIFEST_FILE}` must be UTF-8")))?.to_owned();
+    let text = std::str::from_utf8(bytes).map_err(|_| manifest_invalid(ManifestReason::NonUtf8))?.to_owned();
     scan_duplicate_keys(&text)?;
-    serde_json::from_str(&text).map_err(|error| PluginError::new(ErrorCode::ManifestInvalid, parse_reason(&error), error.to_string()))
+    serde_json::from_str(&text).map_err(|error| {
+        let reason = parse_reason(&error);
+        PluginError::new(PluginErrorKind::ManifestInvalid(ManifestReason::Parse { reason, detail: error.to_string() }))
+    })
 }
 
-fn parse_reason(error: &serde_json::Error) -> &'static str {
+fn parse_reason(error: &serde_json::Error) -> ManifestParseReason {
     use serde_json::error::Category;
 
     match error.classify() {
-        Category::Syntax | Category::Eof => "syntax",
-        Category::Io => "io",
+        Category::Syntax | Category::Eof => ManifestParseReason::Syntax,
+        Category::Io => ManifestParseReason::Io,
         Category::Data => {
             let message = error.to_string();
             if message.contains("unknown field") {
-                "unknown_field"
+                ManifestParseReason::UnknownField
             }
             else if message.contains("missing field") {
-                "missing_field"
+                ManifestParseReason::MissingField
             }
             else if message.contains("duplicate field") {
-                "duplicate_field"
+                ManifestParseReason::DuplicateField
             }
             else if message.contains("invalid type") {
-                "invalid_type"
+                ManifestParseReason::InvalidType
             }
             else if message.contains("invalid value") {
-                "invalid_value"
+                ManifestParseReason::InvalidValue
             }
             else {
-                "invalid_shape"
+                ManifestParseReason::InvalidShape
             }
         }
     }
@@ -409,7 +406,7 @@ fn scan_duplicate_keys(text: &str) -> Result<(), PluginError> {
                 if expect_key && let Some(Frame::Object(keys)) = frames.last_mut() {
                     let key = &text[start..cursor];
                     if !keys.insert(key.to_owned()) {
-                        return Err(manifest_invalid("duplicate_key", format!("`{MANIFEST_FILE}` declares duplicate key `{key}`")));
+                        return Err(manifest_invalid(ManifestReason::DuplicateKey { key: key.to_owned() }));
                     }
                 }
                 expect_key = false;
@@ -444,16 +441,10 @@ fn scan_duplicate_keys(text: &str) -> Result<(), PluginError> {
 pub fn validate_manifest(manifest: &PluginManifest, context: &PackContext<'_>) -> Result<(), PluginError> {
     match manifest.schema.as_deref() {
         Some(PLUGIN_SCHEMA) => {}
-        Some(other) => {
-            return Err(PluginError::new(
-                ErrorCode::VersionUnsupported,
-                "schema_unsupported",
-                format!("unsupported plugin schema `{other}`, expected `{PLUGIN_SCHEMA}`"),
-            ));
+        Some(schema) => {
+            return Err(PluginError::new(PluginErrorKind::VersionUnsupported(VersionReason::Unsupported { schema: schema.to_owned() })));
         }
-        None => {
-            return Err(PluginError::new(ErrorCode::VersionUnsupported, "schema_missing", format!("`schema` must be `{PLUGIN_SCHEMA}`")));
-        }
+        None => return Err(PluginError::new(PluginErrorKind::VersionUnsupported(VersionReason::Missing))),
     }
 
     if PluginKind::parse(&manifest.kind)? != PluginKind::Rules {
@@ -462,28 +453,24 @@ pub fn validate_manifest(manifest: &PluginManifest, context: &PackContext<'_>) -
 
     validate_pack_id(&manifest.id)?;
     if manifest.name.trim().is_empty() {
-        return Err(manifest_invalid("empty_name", "`name` must not be empty"));
+        return Err(manifest_invalid(ManifestReason::EmptyName));
     }
     if !is_semver(&manifest.version) {
-        return Err(manifest_invalid("invalid_version", format!("`version` of `{}` is not semver", manifest.id)));
+        return Err(manifest_invalid(ManifestReason::InvalidVersion { plugin_id: manifest.id.clone() }));
     }
     validate_source(&manifest.source)?;
     validate_applies_to(&manifest.applies_to, context.apps)?;
     validate_manifest_scope(&manifest.scope)?;
 
     if manifest.rules.is_empty() {
-        return Err(manifest_invalid("rules_empty", format!("plugin `{}` declares no rules", manifest.id)));
+        return Err(manifest_invalid(ManifestReason::RulesEmpty { plugin_id: manifest.id.clone() }));
     }
 
     let mut seen: HashSet<&str> = HashSet::new();
     for rule in &manifest.rules {
         validate_rule(rule, context)?;
         if !seen.insert(rule.id.as_str()) {
-            return Err(PluginError::new(
-                ErrorCode::RuleConflict,
-                "duplicate_rule_id",
-                format!("rule id `{}` is declared more than once in this pack", rule.id),
-            ));
+            return Err(rule_conflict(RuleConflictReason::DuplicateRuleId { rule_id: rule.id.clone() }));
         }
     }
     Ok(())
@@ -491,31 +478,31 @@ pub fn validate_manifest(manifest: &PluginManifest, context: &PackContext<'_>) -
 
 fn validate_pack_id(id: &str) -> Result<(), PluginError> {
     if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')) {
-        return Err(manifest_invalid("invalid_plugin_id", "`id` must be a reverse-domain identifier"));
+        return Err(manifest_invalid(ManifestReason::InvalidPluginId { plugin_id: id.to_owned() }));
     }
     if id == BUILTIN_NAMESPACE || id.starts_with("builtin.") {
-        return Err(manifest_invalid("reserved_plugin_id", format!("`{BUILTIN_NAMESPACE}` is reserved for builtin sources")));
+        return Err(manifest_invalid(ManifestReason::ReservedPluginId { plugin_id: id.to_owned(), namespace: BUILTIN_NAMESPACE.to_owned() }));
     }
     if !id.contains('.') || id.starts_with('.') || id.ends_with('.') {
-        return Err(manifest_invalid("invalid_plugin_id", "`id` must be a reverse-domain identifier"));
+        return Err(manifest_invalid(ManifestReason::InvalidPluginId { plugin_id: id.to_owned() }));
     }
     Ok(())
 }
 
 fn validate_source(source: &PluginSource) -> Result<(), PluginError> {
     if source.uri.trim().is_empty() {
-        return Err(manifest_invalid("source_uri_empty", "`source.uri` must not be empty"));
+        return Err(manifest_invalid(ManifestReason::SourceUriEmpty));
     }
     if !is_sha256(&source.sha256) {
-        return Err(manifest_invalid("source_sha256_invalid", "`source.sha256` must be 64 lowercase hex characters"));
+        return Err(manifest_invalid(ManifestReason::SourceSha256Invalid));
     }
     if matches!(source.origin, PluginOrigin::Local) {
         let path = Path::new(&source.uri);
         if path.is_absolute() || has_drive_prefix(&source.uri) || source.uri.starts_with("\\\\") {
-            return Err(manifest_invalid("source_uri_absolute", "`source.uri` must be relative to the project root"));
+            return Err(manifest_invalid(ManifestReason::SourceUriAbsolute));
         }
         if path.components().any(|component| matches!(component, Component::ParentDir)) {
-            return Err(manifest_invalid("source_uri_escape", "`source.uri` must not contain `..`"));
+            return Err(manifest_invalid(ManifestReason::SourceUriEscape));
         }
     }
     Ok(())
@@ -523,18 +510,18 @@ fn validate_source(source: &PluginSource) -> Result<(), PluginError> {
 
 fn validate_applies_to(applies_to: &[String], apps: &[&str]) -> Result<(), PluginError> {
     if applies_to.is_empty() {
-        return Err(manifest_invalid("applies_to_empty", "`appliesTo` must list at least one application"));
+        return Err(manifest_invalid(ManifestReason::AppliesToEmpty));
     }
     let mut seen: HashSet<&str> = HashSet::new();
     for app in applies_to {
         if app.trim().is_empty() {
-            return Err(manifest_invalid("applies_to_empty", "`appliesTo` must not contain empty ids"));
+            return Err(manifest_invalid(ManifestReason::EmptyAppId));
         }
         if !seen.insert(app.as_str()) {
-            return Err(manifest_invalid("applies_to_duplicate", format!("`appliesTo` repeats `{app}`")));
+            return Err(manifest_invalid(ManifestReason::DuplicateApp { app: app.clone() }));
         }
         if !apps.contains(&app.as_str()) {
-            return Err(manifest_invalid("app_unknown", format!("`appliesTo` declares unknown application `{app}`")));
+            return Err(manifest_invalid(ManifestReason::UnknownApp { app: app.clone() }));
         }
     }
     Ok(())
@@ -542,38 +529,26 @@ fn validate_applies_to(applies_to: &[String], apps: &[&str]) -> Result<(), Plugi
 
 fn validate_rule(rule: &Rule, context: &PackContext<'_>) -> Result<(), PluginError> {
     if rule.id.trim().is_empty() || !rule.id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')) {
-        return Err(manifest_invalid("invalid_rule_id", "rule `id` must be a stable identifier"));
+        return Err(manifest_invalid(ManifestReason::InvalidRuleId { rule_id: rule.id.clone() }));
     }
     if rule.id == BUILTIN_NAMESPACE || rule.id.starts_with("builtin.") {
-        return Err(PluginError::new(
-            ErrorCode::RuleConflict,
-            "builtin_namespace",
-            format!("rule id `{}` uses the reserved `{BUILTIN_NAMESPACE}` namespace", rule.id),
-        ));
+        return Err(rule_conflict(RuleConflictReason::BuiltinNamespace { rule_id: rule.id.clone() }));
     }
     if context.builtin_rule_ids.contains(&rule.id.as_str()) {
-        return Err(PluginError::new(
-            ErrorCode::RuleConflict,
-            "builtin_rule_duplicate",
-            format!("rule id `{}` conflicts with a builtin rule", rule.id),
-        ));
+        return Err(rule_conflict(RuleConflictReason::BuiltinRuleDuplicate { rule_id: rule.id.clone() }));
     }
     if rule.version.trim().is_empty() {
-        return Err(manifest_invalid("empty_rule_version", format!("rule `{}` must declare a version", rule.id)));
+        return Err(manifest_invalid(ManifestReason::EmptyRuleVersion { rule_id: rule.id.clone() }));
     }
     if rule.domain.trim().is_empty() {
-        return Err(manifest_invalid("empty_domain", format!("rule `{}` must declare a domain", rule.id)));
+        return Err(manifest_invalid(ManifestReason::EmptyDomain { rule_id: rule.id.clone() }));
     }
     if !context.domains.contains(&rule.domain.as_str()) {
-        return Err(PluginError::new(
-            ErrorCode::DomainUnsupported,
-            "domain_unknown",
-            format!("rule `{}` declares unknown domain `{}`", rule.id, rule.domain),
-        ));
+        return Err(PluginError::new(PluginErrorKind::DomainUnsupported { rule_id: rule.id.clone(), domain: rule.domain.clone() }));
     }
 
     if rule.matching.all.is_empty() {
-        return Err(manifest_invalid("empty_match", format!("rule `{}` must declare at least one matcher condition", rule.id)));
+        return Err(manifest_invalid(ManifestReason::EmptyMatch { rule_id: rule.id.clone() }));
     }
     for condition in &rule.matching.all {
         condition.validate(&rule.id)?;
@@ -581,24 +556,18 @@ fn validate_rule(rule: &Rule, context: &PackContext<'_>) -> Result<(), PluginErr
 
     for field in &rule.evidence {
         if !EVIDENCE_FIELDS.contains(&field.as_str()) {
-            return Err(manifest_invalid(
-                "unsupported_evidence",
-                format!("rule `{}` declares evidence field `{field}` outside the whitelist", rule.id),
-            ));
+            return Err(manifest_invalid(ManifestReason::UnsupportedEvidence { rule_id: rule.id.clone(), field: field.clone() }));
         }
     }
 
     if rule.disposition.request.trim().is_empty() {
-        return Err(manifest_invalid("empty_disposition_request", format!("rule `{}` must declare `disposition.request`", rule.id)));
+        return Err(manifest_invalid(ManifestReason::EmptyDispositionRequest { rule_id: rule.id.clone() }));
     }
     if rule.disposition.requires.iter().any(|value| value.trim().is_empty()) {
-        return Err(manifest_invalid(
-            "empty_disposition_requires",
-            format!("rule `{}` declares an empty `disposition.requires` entry", rule.id),
-        ));
+        return Err(manifest_invalid(ManifestReason::EmptyDispositionRequires { rule_id: rule.id.clone() }));
     }
     if rule.disposition.on_failure.trim().is_empty() {
-        return Err(manifest_invalid("empty_disposition_on_failure", format!("rule `{}` must declare `disposition.onFailure`", rule.id)));
+        return Err(manifest_invalid(ManifestReason::EmptyDispositionOnFailure { rule_id: rule.id.clone() }));
     }
     Ok(())
 }
@@ -621,12 +590,16 @@ fn has_drive_prefix(value: &str) -> bool {
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
-fn manifest_invalid(reason: &str, message: impl Into<String>) -> PluginError {
-    PluginError::new(ErrorCode::ManifestInvalid, reason, message)
+fn manifest_invalid(reason: ManifestReason) -> PluginError {
+    PluginError::new(PluginErrorKind::ManifestInvalid(reason))
 }
 
-fn io_failed(reason: &str, message: impl Into<String>) -> PluginError {
-    PluginError::new(ErrorCode::IoFailed, reason, message)
+fn io_failed(reason: IoReason) -> PluginError {
+    PluginError::new(PluginErrorKind::IoFailed(reason))
+}
+
+fn rule_conflict(reason: RuleConflictReason) -> PluginError {
+    PluginError::new(PluginErrorKind::RuleConflict(reason))
 }
 
 #[cfg(test)]
@@ -701,8 +674,8 @@ mod tests {
 
     fn assert_error(pack: &TempPack, code: ErrorCode, reason: &str) {
         let error = load_pack(&pack.dir, &context()).unwrap_err();
-        assert_eq!(error.code, code, "unexpected code for reason {}", error.reason);
-        assert_eq!(error.reason, reason);
+        assert_eq!(error.code(), code, "unexpected code for reason {}", error.reason());
+        assert_eq!(error.reason(), reason);
     }
 
     #[test]
