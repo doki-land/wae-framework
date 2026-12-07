@@ -110,6 +110,61 @@ test('human mode prints human text and never an envelope', async () => {
     assert.deepEqual(out, ['one certificate issued']);
 });
 
+test('locale changes only the display message, never the code or exit', async () => {
+    const runs = [
+        { locale: 'en-US', text: 'canceled by user' },
+        { locale: 'zh-CN', text: '用户已取消' },
+    ];
+    for (const { locale, text } of runs) {
+        const { cli, out } = makeCli();
+        cli.use({
+            resolveLocale: () => locale,
+            t: (id) => (id === 'commander::prompt_canceled' ? text : `{{${id}}}`),
+        });
+        cli.command('ask', 'k').actionCtx(async () => {
+            throw CliError.canceledError('commander::prompt_canceled');
+        });
+        const code = await cli.parse(['--json', 'ask']);
+        assert.equal(code, EXIT.CANCELED);
+        const envelope = JSON.parse(out[0]!) as Record<string, any>;
+        assert.equal(envelope.error.code, 'commander::prompt_canceled');
+        assert.equal(envelope.error.message, text);
+    }
+});
+
+test('a missing translation falls back to the stable code', async () => {
+    const { cli, out } = makeCli();
+    cli.command('act', 'k').actionCtx(async () => {
+        throw CliError.configError('commander::made_up');
+    });
+    const code = await cli.parse(['--json', 'act']);
+    assert.equal(code, EXIT.FAILURE);
+    const envelope = JSON.parse(out[0]!) as Record<string, any>;
+    assert.equal(envelope.error.code, 'commander::made_up');
+    assert.equal(envelope.error.message, 'commander::made_up');
+});
+
+test('concurrent localized CLIs keep their own messages', async () => {
+    const outputs = await Promise.all(
+        [
+            { locale: 'en-US', text: 'canceled by user' },
+            { locale: 'zh-CN', text: '用户已取消' },
+        ].map(async ({ locale, text }) => {
+            const { cli, out } = makeCli();
+            cli.use({
+                resolveLocale: () => locale,
+                t: (id) => (id === 'commander::prompt_canceled' ? text : `{{${id}}}`),
+            });
+            cli.command('ask', 'k').actionCtx(async () => {
+                throw CliError.canceledError('commander::prompt_canceled');
+            });
+            await cli.parse(['--json', 'ask']);
+            return JSON.parse(out[0]!).error.message as string;
+        }),
+    );
+    assert.deepEqual(outputs, ['canceled by user', '用户已取消']);
+});
+
 test('usage errors keep exit 2 and gain the envelope in json mode', async () => {
     const { cli, out, err } = makeCli();
     cli.command('act', 'k').action(() => 0);
