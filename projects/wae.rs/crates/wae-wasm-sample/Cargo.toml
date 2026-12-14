@@ -1,0 +1,17 @@
+[package]
+name = "wae-wasm-sample"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "WAE 的 WASM 值合同样例：与 N-API 共用同一份验收记录"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+js-sys = "=0.3.107"
+wasm-bindgen = "=0.2.130"
+wae-wasm = { path = "../wae-wasm" }

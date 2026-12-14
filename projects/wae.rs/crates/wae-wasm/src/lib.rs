@@ -1,8 +1,8 @@
 //! WAE 的浏览器 WebAssembly 值合同。
 //!
 //! 与 `wae-napi` 保持同一组语义：`i64/u64` 映射 `bigint`，`Bytes`
-//! 映射 `Uint8Array`，窄整数先验有限性与整数性，`Option` 把缺失、
-//! `undefined` 与显式 `null` 统一为 `None`。本 crate 只映射值，
+//! 映射 `Uint8Array`，窄整数先验有限性与整数性，`Option` 只表示缺失或
+//! `undefined`，显式 `null` 由 `Nullable` 单独建模。本 crate 只映射值，
 //! 数学规则与导出声明仍归应用。
 
 #![deny(missing_docs)]
