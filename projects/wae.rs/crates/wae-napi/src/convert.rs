@@ -423,6 +423,14 @@ where
     }
 }
 
+/// 选择 JSON 报告中数学整数位置的谓词。
+pub type MathFields = fn(&str) -> bool;
+
+/// 该值里没有任何字段是数学整数。
+pub fn no_math(_path: &str) -> bool {
+    false
+}
+
 /// 把 `serde_json::Value` 写入 JS，保持对象与数组结构。
 pub fn json_to_js(env: Env, value: &serde_json::Value) -> Result<JsValue> {
     match value {
@@ -452,9 +460,18 @@ pub fn json_to_js(env: Env, value: &serde_json::Value) -> Result<JsValue> {
 
 /// 把 JS 值读成 `serde_json::Value`；函数、符号等不可表示的值显式失败。
 pub fn js_to_json(value: JsValue) -> Result<serde_json::Value> {
-    use crate::sys::{napi_boolean, napi_null, napi_number, napi_object, napi_string};
+    use crate::sys::{napi_bigint, napi_boolean, napi_null, napi_number, napi_object, napi_string};
 
     let kind = value.type_of()?;
+    if kind == napi_bigint {
+        if let Ok(exact) = value.as_bigint_u64() {
+            return Ok(serde_json::Value::Number(exact.into()));
+        }
+        if let Ok(exact) = value.as_bigint_i64() {
+            return Ok(serde_json::Value::Number(exact.into()));
+        }
+        return Err(Error::new("expected a bigint in the 64-bit range"));
+    }
     if kind == napi_null || value.is_undefined()? {
         return Ok(serde_json::Value::Null);
     }
@@ -492,6 +509,51 @@ pub fn js_to_json(value: JsValue) -> Result<serde_json::Value> {
         return Ok(serde_json::Value::Object(map));
     }
     Err(Error::new(format!("expected a JSON value, got {}", value.describe())))
+}
+
+/// 把 JSON 报告写成 JS 值；`math` 命中的路径写成 `bigint`。
+///
+/// 报告层的宽整数可能以 JSON 数字或十进制字符串保存，两种写法都按
+/// `u64` 精确读取；其他值保持 JSON 形状。路径按点分隔，数组元素追加
+/// `[]`，例如 `reasoning[].params.index`。
+pub fn json_to_js_with(env: Env, value: &serde_json::Value, math: MathFields) -> Result<JsValue> {
+    to_js_with(env, value, "", math)
+}
+
+fn to_js_with(env: Env, value: &serde_json::Value, path: &str, math: MathFields) -> Result<JsValue> {
+    match value {
+        serde_json::Value::Null => env.null(),
+        serde_json::Value::Bool(inner) => env.boolean(*inner),
+        serde_json::Value::Number(number) if math(path) => {
+            let exact = number.as_u64().ok_or_else(|| Error::new(format!("expected `{path}` to be a non-negative integer")))?;
+            env.bigint_u64(exact)
+        }
+        serde_json::Value::Number(number) => match number.as_i64() {
+            Some(inner) => env.int64(inner),
+            None => env.double(number.as_f64().unwrap_or(f64::NAN)),
+        },
+        serde_json::Value::String(text) if math(path) => {
+            let exact = text.parse::<u64>().map_err(|_| Error::new(format!("expected `{path}` to be a decimal integer")))?;
+            env.bigint_u64(exact)
+        }
+        serde_json::Value::String(text) => env.string(text),
+        serde_json::Value::Array(items) => {
+            let array = env.array_with_length(items.len())?;
+            let child = format!("{path}[]");
+            for (index, item) in items.iter().enumerate() {
+                array.set_element(index as u32, to_js_with(env, item, &child, math)?)?;
+            }
+            Ok(array)
+        }
+        serde_json::Value::Object(map) => {
+            let object = env.object()?;
+            for (key, item) in map {
+                let child = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
+                object.set_named(key, to_js_with(env, item, &child, math)?)?;
+            }
+            Ok(object)
+        }
+    }
 }
 
 impl<T: ToJs> ToJs for &T
