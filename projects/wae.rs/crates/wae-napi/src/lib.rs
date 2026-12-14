@@ -19,7 +19,7 @@ pub use sys::setup;
 mod convert;
 mod meta;
 
-pub use convert::{Bytes, FromJs, Json, MathFields, Nullable, ToJs, js_to_json, json_to_js, json_to_js_with, no_math};
+pub use convert::{Bytes, FromJs, Json, MathFields, Nullable, ToJs, js_to_json, js_to_json_with, json_to_js, json_to_js_with, no_math};
 pub use meta::{ClassMeta, FunctionMeta, MethodKind, MethodMeta, ParamMeta, TsType, TypeDecl, metadata_json, metadata_json_all};
 
 use std::{

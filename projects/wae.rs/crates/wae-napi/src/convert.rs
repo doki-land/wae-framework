@@ -460,9 +460,38 @@ pub fn json_to_js(env: Env, value: &serde_json::Value) -> Result<JsValue> {
 
 /// 把 JS 值读成 `serde_json::Value`；函数、符号等不可表示的值显式失败。
 pub fn js_to_json(value: JsValue) -> Result<serde_json::Value> {
+    from_js_with(value, "", no_math)
+}
+
+/// 把 JS 请求读成 JSON；`math` 命中的路径必须是 `bigint`。
+///
+/// `u64` 字段只接受 `bigint`：数字与字符串在进入领域之前就被拒绝，
+/// 错误里带字段路径。路径按点分隔，数组元素追加 `[]`。
+pub fn js_to_json_with(value: JsValue, math: MathFields) -> Result<serde_json::Value> {
+    from_js_with(value, "", math)
+}
+
+fn from_js_with(value: JsValue, path: &str, math: MathFields) -> Result<serde_json::Value> {
     use crate::sys::{napi_bigint, napi_boolean, napi_null, napi_number, napi_object, napi_string};
 
     let kind = value.type_of()?;
+    if math(path) {
+        // 可选字段的缺失与显式 `null` 由调用方的 `Option` 决定，这里只约束
+        // 真正给出的值必须是 `bigint`。
+        if kind == napi_null || value.is_undefined()? {
+            return Ok(serde_json::Value::Null);
+        }
+        if kind != napi_bigint {
+            return Err(Error::new(format!("expected bigint at `{path}`, got {}", value.describe())));
+        }
+        if let Ok(exact) = value.as_bigint_u64() {
+            return Ok(serde_json::Value::Number(exact.into()));
+        }
+        if let Ok(exact) = value.as_bigint_i64() {
+            return Ok(serde_json::Value::Number(exact.into()));
+        }
+        return Err(Error::new(format!("expected `{path}` to be a bigint in the 64-bit range")));
+    }
     if kind == napi_bigint {
         if let Ok(exact) = value.as_bigint_u64() {
             return Ok(serde_json::Value::Number(exact.into()));
@@ -493,9 +522,10 @@ pub fn js_to_json(value: JsValue) -> Result<serde_json::Value> {
     if kind == napi_object {
         if value.is_array()? {
             let length = value.get_named("length")?.as_i64()?.max(0);
+            let child = format!("{path}[]");
             let mut items = Vec::with_capacity(length as usize);
             for index in 0..length as u32 {
-                items.push(js_to_json(value.element(index)?)?);
+                items.push(from_js_with(value.element(index)?, &child, math)?);
             }
             return Ok(serde_json::Value::Array(items));
         }
@@ -504,7 +534,8 @@ pub fn js_to_json(value: JsValue) -> Result<serde_json::Value> {
         let mut map = serde_json::Map::with_capacity(length as usize);
         for index in 0..length as u32 {
             let key = names.element(index)?.as_string()?;
-            map.insert(key.clone(), js_to_json(value.get_named(&key)?)?);
+            let child = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
+            map.insert(key.clone(), from_js_with(value.get_named(&key)?, &child, math)?);
         }
         return Ok(serde_json::Value::Object(map));
     }

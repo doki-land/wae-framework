@@ -400,3 +400,94 @@ impl<T: ToWasm> ToWasm for HashMap<String, T> {
         Ok(object.into())
     }
 }
+
+/// 选择请求或报告里宽整数位置的谓词。
+///
+/// 路径按点分隔，数组元素追加 `[]`，例如 `reasoning[].params.index`。
+pub type MathFields = fn(&str) -> bool;
+
+/// 该值里没有任何字段是宽整数。
+pub fn no_math(_path: &str) -> bool {
+    false
+}
+
+/// 把 JSON 报告写进 JS；`math` 命中的路径写成 `bigint`。
+///
+/// 报告层的宽整数可能以 JSON 数字或十进制字符串保存，两种写法都按
+/// `u64` 精确读取；其他值保持 JSON 形状。宿主不需要把整份报告先转成
+/// 字符串，也不需要自己再走一遍路径表。
+pub fn json_to_js_with(value: &serde_json::Value, math: MathFields) -> Result<JsValue> {
+    to_js(value, "", math)
+}
+
+fn to_js(value: &serde_json::Value, path: &str, math: MathFields) -> Result<JsValue> {
+    match value {
+        serde_json::Value::Null => Ok(JsValue::NULL),
+        serde_json::Value::Bool(inner) => Ok(JsValue::from_bool(*inner)),
+        serde_json::Value::Number(number) if math(path) => {
+            let exact = number.as_u64().ok_or_else(|| Error::new(format!("expected `{path}` to be a non-negative integer")))?;
+            Ok(BigInt::from(exact).into())
+        }
+        serde_json::Value::Number(number) => Ok(JsValue::from_f64(number.as_f64().unwrap_or(f64::NAN))),
+        serde_json::Value::String(text) if math(path) => {
+            let exact = text.parse::<u64>().map_err(|_| Error::new(format!("expected `{path}` to be a decimal integer")))?;
+            Ok(BigInt::from(exact).into())
+        }
+        serde_json::Value::String(text) => Ok(JsValue::from_str(text)),
+        serde_json::Value::Array(items) => {
+            let array = Array::new();
+            let child = format!("{path}[]");
+            for item in items {
+                array.push(&to_js(item, &child, math)?);
+            }
+            Ok(array.into())
+        }
+        serde_json::Value::Object(map) => {
+            let object = Object::new();
+            for (key, item) in map {
+                let child = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
+                Reflect::set(object.as_ref(), &JsValue::from_str(key), &to_js(item, &child, math)?).map_err(js_error)?;
+            }
+            Ok(object.into())
+        }
+    }
+}
+
+/// 要求 `math` 命中的请求路径都是 `bigint`。
+///
+/// 反序列化前调用：`u64` 字段只接受 `bigint`，数字或字符串在进入领域
+/// 之前就失败，错误里带字段路径。
+pub fn require_bigint_paths(value: &JsValue, math: MathFields) -> Result<()> {
+    require_bigints(value, "", math)
+}
+
+fn require_bigints(value: &JsValue, path: &str, math: MathFields) -> Result<()> {
+    if math(path) {
+        // 可选字段的缺失与显式 `null` 由调用方的 `Option` 决定。
+        if value.is_null() || value.is_undefined() {
+            return Ok(());
+        }
+        if !value.is_bigint() {
+            return Err(Error::new(format!("expected bigint at `{path}`, got {}", describe(value))));
+        }
+        return Ok(());
+    }
+    if Array::is_array(value) {
+        let array: Array = value.clone().unchecked_into();
+        let child = format!("{path}[]");
+        for index in 0..array.length() {
+            require_bigints(&array.get(index), &child, math)?;
+        }
+        return Ok(());
+    }
+    if value.is_object() && !value.is_null() {
+        let keys = Reflect::own_keys(value).map_err(js_error)?;
+        for index in 0..keys.length() {
+            let key = keys.get(index);
+            let name = key.as_string().ok_or_else(|| Error::new("expected string keys"))?;
+            let child = if path.is_empty() { name.clone() } else { format!("{path}.{name}") };
+            require_bigints(&Reflect::get(value, &key).map_err(js_error)?, &child, math)?;
+        }
+    }
+    Ok(())
+}
