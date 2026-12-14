@@ -9,8 +9,11 @@ function strictAddon(): WideEchoAddon {
         wideEcho: (sample) => {
             if (typeof sample.id !== 'bigint') throw new Error('id must be a bigint');
             if (sample.id < 0n || sample.id > 2n ** 64n - 1n) throw new Error('id is out of the u64 range');
-            if ('delta' in sample && sample.delta !== undefined && typeof sample.delta !== 'bigint') {
-                throw new Error('delta must be a bigint');
+            if ('delta' in sample && sample.delta !== undefined) {
+                if (typeof sample.delta !== 'bigint') throw new Error('delta must be a bigint');
+                if (sample.delta < -(2n ** 63n) || sample.delta > 2n ** 63n - 1n) {
+                    throw new Error('delta is out of the i64 range');
+                }
             }
             if (sample.note !== null && typeof sample.note !== 'string') throw new Error('note must be null or a string');
             if (!(sample.payload instanceof Uint8Array)) throw new Error('payload must be a Uint8Array');

@@ -85,10 +85,21 @@ export function checkWideEcho(addon: WideEchoAddon, platform: string): string {
     delete omitted.delta;
     same(platform, 'delta omitted', 'delta' in wideEcho(omitted), false);
 
+    // Both integer edges round-trip exactly: u64 at its maximum, i64 at both ends.
+    const u64Max = 2n ** 64n - 1n;
+    same(platform, 'u64 max', wideEcho(sample({ id: u64Max })).id, u64Max);
+    const i64Min = -(2n ** 63n);
+    const i64Max = 2n ** 63n - 1n;
+    same(platform, 'i64 min', wideEcho(sample({ delta: i64Min })).delta, i64Min);
+    same(platform, 'i64 max', wideEcho(sample({ delta: i64Max })).delta, i64Max);
+
     const cases: Array<[string, Record<string, unknown>]> = [
         ['id as number', { id: 2 }],
         ['id as string', { id: '2' }],
         ['id above u64', { id: 2n ** 64n }],
+        ['id below u64', { id: -1n }],
+        ['delta above i64', { delta: 2n ** 63n }],
+        ['delta below i64', { delta: i64Min - 1n }],
         ['delta as null', { delta: null }],
         ['note as undefined', { note: undefined }],
         ['payload as array', { payload: [1, 2, 3] }],
