@@ -61,10 +61,12 @@ function sample(overrides = {}) {
  * Run the shared cases against one initialized module.
  *
  * @param {{ waeContractVersion(): string, waeWideEcho(value: object): object }} api
+ * @param {string} expectedVersion the built package version, read from the
+ *   generated `package.json` so a release bump does not need a test edit
  * @returns {string} a one-line summary for the host to print.
  */
-export function runValueContract(api) {
-    equal(api.waeContractVersion(), '0.0.7', 'version');
+export function runValueContract(api, expectedVersion) {
+    equal(api.waeContractVersion(), expectedVersion, 'version');
 
     // 2^53+1 and a nested u64 stay exact bigints in both directions.
     const echoed = api.waeWideEcho(sample());

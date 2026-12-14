@@ -11,7 +11,8 @@ const detail = document.querySelector('#detail');
 
 try {
     await init();
-    status.textContent = runValueContract(wasm);
+    const metadata = await (await fetch('../../pkg/package.json')).json();
+    status.textContent = runValueContract(wasm, metadata.version);
     status.dataset.status = 'ok';
 } catch (error) {
     status.textContent = String(error);
