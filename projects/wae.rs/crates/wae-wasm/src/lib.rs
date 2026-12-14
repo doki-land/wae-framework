@@ -445,7 +445,18 @@ impl ToWasm for serde_json::Value {
     }
 }
 
-fn json_to_js(value: &serde_json::Value) -> Result<JsValue> {
+/// 把 JSON 报告写成 JS 值，保持对象与数组结构；
+/// 宽整数请建模成 `u64` / `i64` 字段，本函数只承载自由形状载荷。
+pub fn json_to_js(value: &serde_json::Value) -> Result<JsValue> {
+    json_value_to_js(value)
+}
+
+/// 把 JS 值读成 `serde_json::Value`；函数、符号等不可表示的值显式失败。
+pub fn js_to_json(value: &JsValue) -> Result<serde_json::Value> {
+    json_from_js(value)
+}
+
+fn json_value_to_js(value: &serde_json::Value) -> Result<JsValue> {
     Ok(match value {
         serde_json::Value::Null => JsValue::NULL,
         serde_json::Value::Bool(inner) => JsValue::from_bool(*inner),
