@@ -19,7 +19,12 @@ export type WasmBuildOptions = {
     dir: string;
     /** `wasm-pack --out-name`. */
     outName: string;
-    /** Output directory relative to the project root. */
+    /**
+     * Absolute output directory.
+     *
+     * wasm-pack resolves a relative `--out-dir` against the crate directory, not
+     * the project root, so the request always carries the resolved path.
+     */
     outDir: string;
     /** `wasm-pack --target`. */
     target: 'web' | 'nodejs' | 'bundler' | 'deno';
@@ -29,11 +34,12 @@ export type WasmBuildOptions = {
 
 /** Resolve one config into the exact wasm-pack request. */
 export function wasmBuildRequest(root: string, config: WaeWasmConfig): WasmBuildOptions {
+    const outDir = config.outDir ?? path.join(config.dir, 'pkg');
     return {
         root,
         dir: config.dir,
         outName: config.outName ?? path.basename(config.dir),
-        outDir: config.outDir ?? path.join(config.dir, 'pkg'),
+        outDir: path.resolve(root, outDir),
         target: config.target ?? 'web',
         release: true,
     };

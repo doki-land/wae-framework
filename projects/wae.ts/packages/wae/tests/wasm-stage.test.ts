@@ -27,7 +27,9 @@ test('`wasmBuildRequest` defaults out-name, out-dir and target', () => {
         root: '/project',
         dir: 'crates/tool-wasm',
         outName: 'tool-wasm',
-        outDir: path.join('crates/tool-wasm', 'pkg'),
+        // wasm-pack resolves a relative out-dir against the crate, so the
+        // request carries the project-root-resolved path instead.
+        outDir: path.resolve('/project', 'crates/tool-wasm', 'pkg'),
         target: 'web',
         release: true,
     });
@@ -42,7 +44,7 @@ test('`wasmBuildRequest` keeps explicit out-name, out-dir and target', () => {
         stage: 'packages/tool-wasm',
     });
     assert.equal(request.outName, 'tool');
-    assert.equal(request.outDir, 'dist/wasm');
+    assert.equal(request.outDir, path.resolve('/project', 'dist/wasm'));
     assert.equal(request.target, 'nodejs');
     // `stage` is a CLI concern, not a wasm-pack argument.
     assert.equal('stage' in request, false);
@@ -56,7 +58,7 @@ test('`wasmPackArgs` places flags after the crate and drops `--release` when uns
         '--target',
         'bundler',
         '--out-dir',
-        'dist',
+        path.resolve('/project', 'dist'),
         '--out-name',
         'tool',
         '--release',
@@ -67,7 +69,7 @@ test('`wasmPackArgs` places flags after the crate and drops `--release` when uns
         '--target',
         'bundler',
         '--out-dir',
-        'dist',
+        path.resolve('/project', 'dist'),
         '--out-name',
         'tool',
     ]);

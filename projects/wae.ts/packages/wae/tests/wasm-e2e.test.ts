@@ -15,7 +15,8 @@ function hasWasmPack(): boolean {
     return spawnSync('wasm-pack', ['--version'], { stdio: 'ignore' }).status === 0;
 }
 
-test('`wasm build` and `wasm smoke` run the shared value contract', { skip: !hasWasmPack() }, async () => {
+test('`wasm build` and `wasm smoke` run the shared value contract', async () => {
+    assert.equal(hasWasmPack(), true, 'wasm-pack is required; the WASM job installs a pinned version instead of skipping');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wae-wasm-e2e-')).replaceAll('\\', '/');
     fs.writeFileSync(
         path.join(root, 'wae.config.ts'),

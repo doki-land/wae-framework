@@ -28,16 +28,18 @@ jobs:
         run: pnpm run test:ts
 
   wasm:
-    name: WASM value contract (node)
+    name: WASM value contract (node + browser)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml pins nightly, so the wasm target must be installed
+      # onto nightly too; installing it on stable leaves nightly without core.
+      - uses: dtolnay/rust-toolchain@nightly
         with:
           targets: wasm32-unknown-unknown
       - uses: jetli/wasm-pack-action@v0.4.0
         with:
-          version: latest
+          version: v0.15.0
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.0
@@ -47,7 +49,19 @@ jobs:
           package-manager-cache: false
       - name: Install
         run: pnpm install --no-frozen-lockfile
+      - name: Record the toolchain that builds the sample
+        working-directory: projects/wae.rs/crates/wae-wasm-sample
+        run: |
+          rustup show active-toolchain
+          rustc -Vv
+          rustup target list --installed
+          rustup target list --installed | grep -qx wasm32-unknown-unknown
+          wasm-pack --version
       - name: Build
         run: pnpm run build:ts
       - name: Build the sample package and run the shared WASM contract
         run: pnpm --filter @wae/wae run test:wasm
+      - name: Build the sample package in place with the WAE CLI
+        run: node projects/wae.ts/packages/wae/dist/cli.js wasm build --project .
+      - name: Load the contract page over HTTP in headless Chrome
+        run: node projects/wae.rs/crates/wae-wasm-sample/tests/browser/check.mjs

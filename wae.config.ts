@@ -41,6 +41,13 @@ export default defineConfig({
             },
         ],
     },
+    wasm: {
+        dir: 'projects/wae.rs/crates/wae-wasm-sample',
+        outName: 'wae_wasm_sample',
+        target: 'web',
+        stage: 'target/wasm-sample-pkg',
+        smoke: 'projects/wae.rs/crates/wae-wasm-sample/tests/contract.mjs',
+    },
     packages: [
         {
             name: '@wae/wae-win32-x64',
