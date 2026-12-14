@@ -440,7 +440,7 @@ export default defineConfig({
         const native = report.steps.find((step) => step.name === 'native');
         assert.match(native?.detail ?? '', /linux-x64/);
         assert.doesNotMatch(native?.detail ?? '', /win32-x64/);
-        assert.equal(report.steps.length, 6, `host is ${host}`);
+        assert.equal(report.steps.length, 7, `host is ${host}`);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }

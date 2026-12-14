@@ -20,7 +20,7 @@ import {
 export const WAE_CONFIG_FILE = 'wae.config.ts';
 
 /** Build steps in their mandatory order. A config may narrow the list, never reorder it. */
-export const WAE_BUILD_ORDER = ['native', 'types', 'ts', 'ui', 'skills', 'staging'] as const;
+export const WAE_BUILD_ORDER = ['native', 'types', 'ts', 'ui', 'skills', 'wasm', 'staging'] as const;
 
 export type WaeBuildStepName = (typeof WAE_BUILD_ORDER)[number];
 

@@ -142,6 +142,41 @@ test('build fails with build_release_set_mismatch when the published set differs
     }
 });
 
+test('the wasm step is skipped without a block and planned with one', async () => {
+    const without = hostProject(`
+export default defineConfig({
+    build: { steps: [{ name: 'wasm' }] },
+});
+`);
+    try {
+        const report = await runBuild({ startDir: without, dryRun: true, log: () => {} });
+        assert.deepEqual(report.steps, [{
+            name: 'wasm',
+            status: 'skipped',
+            detail: 'no `wasm` block in wae.config.ts',
+        }]);
+    } finally {
+        fs.rmSync(without, { recursive: true, force: true });
+    }
+
+    const withWasm = hostProject(`
+export default defineConfig({
+    build: { steps: [{ name: 'wasm' }] },
+    wasm: { dir: 'crates/tool-wasm', outDir: 'dist/wasm' },
+});
+`);
+    try {
+        const report = await runBuild({ startDir: withWasm, dryRun: true, log: () => {} });
+        assert.equal(report.steps.length, 1);
+        assert.equal(report.steps[0].name, 'wasm');
+        assert.equal(report.steps[0].status, 'planned');
+        assert.match(report.steps[0].detail, /crates\/tool-wasm/);
+        assert.equal(fs.existsSync(path.join(withWasm, 'dist', 'wasm')), false);
+    } finally {
+        fs.rmSync(withWasm, { recursive: true, force: true });
+    }
+});
+
 test('dry run plans every step in order and writes nothing', async () => {
     const root = hostProject(`${baseConfig()}    build: {
         stage: [{ from: 'apps/ui/dist', to: 'apps/tool/dist/ui' }],
@@ -151,7 +186,7 @@ test('dry run plans every step in order and writes nothing', async () => {
 `);
     try {
         const report = await runBuild({ startDir: root, dryRun: true, log: () => {} });
-        assert.deepEqual(report.steps.map((step) => step.name), ['native', 'types', 'ts', 'ui', 'skills', 'staging']);
+        assert.deepEqual(report.steps.map((step) => step.name), ['native', 'types', 'ts', 'ui', 'skills', 'wasm', 'staging']);
         assert.equal(report.dryRun, true);
         assert.equal(report.steps.every((step) => step.status !== 'ok'), true);
         assert.equal(fs.existsSync(path.join(root, 'apps', 'tool', 'dist', 'ui')), false);

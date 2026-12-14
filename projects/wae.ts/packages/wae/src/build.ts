@@ -1,5 +1,5 @@
 /**
- * `wae build` orchestration: native → ts → ui → skills → staging.
+ * `wae build` orchestration: native → types → ts → ui → skills → wasm → staging.
  *
  * Every configured step must produce the artifact it declared. A missing target,
  * artifact, platform package, or release-set mismatch fails with a stable code
@@ -23,6 +23,8 @@ import {
 } from './config.js';
 import { cargoBuildNative, findNativeArtifact, nativeBuildRequest, selectNativeTarget, stageBuiltArtifact } from './native-stage.js';
 import { auditSkills } from './skills-audit.js';
+import { inspectWasmPackage, runWasmSmoke } from './wasm-smoke.js';
+import { runWasmPack, stageWasmPackage, wasmBuildRequest } from './wasm-stage.js';
 import { resolveWindowPolicy, windowModeSupport } from './window.js';
 
 /** Exact `X.Y.Z` versions, no ranges or prerelease. */
@@ -108,6 +110,7 @@ export async function runBuild(options: BuildOptions): Promise<BuildReport> {
     if (runs('ts')) report.steps.push((await runStep('ts', () => runTsStep(context), log)).step);
     if (runs('ui')) report.steps.push((await runStep('ui', () => runUiStep(context), log)).step);
     if (runs('skills')) report.steps.push((await runStep('skills', () => runSkillsStep(context), log)).step);
+    if (runs('wasm')) report.steps.push((await runStep('wasm', () => runWasmStep(context), log)).step);
     if (runs('staging')) {
         report.steps.push((await runStep('staging', () => runStagingStep(context, selected), log)).step);
     }
@@ -387,6 +390,36 @@ function assertStagingTarget(root: string, to: string): void {
             { attempts: [to, realExisting] },
         );
     }
+}
+
+/**
+ * Build the browser package, verify it, then stage and smoke it.
+ *
+ * The step only runs when `wasm` is configured: products that ship Node only
+ * stay untouched. Every failure keeps its `WaeBuildError` code so CI can tell a
+ * missing toolchain from a broken artifact.
+ */
+function runWasmStep(context: BuildContext): StepResult {
+    const wasm = context.config.wasm;
+    if (wasm === undefined) {
+        return { step: { name: 'wasm', status: 'skipped', detail: 'no `wasm` block in wae.config.ts' } };
+    }
+    const request = wasmBuildRequest(context.root, wasm);
+    const out = path.resolve(context.root, request.outDir);
+    if (context.dryRun) {
+        return { step: { name: 'wasm', status: 'planned', detail: `${request.dir} → ${out}` } };
+    }
+    runWasmPack(request);
+    const report = inspectWasmPackage(out, request.outName);
+    const details = [`${request.dir} → ${out}`];
+    if (wasm.stage !== undefined) {
+        details.push(`staged → ${stageWasmPackage(context.root, request.outDir, wasm.stage)}`);
+    }
+    if (wasm.smoke !== undefined) {
+        runWasmSmoke(context.root, report, wasm.smoke);
+        details.push(`smoke ${wasm.smoke}`);
+    }
+    return { step: { name: 'wasm', status: 'ok', detail: details.join(', ') } };
 }
 
 function runStagingStep(context: BuildContext, selected: WaeNativeTarget | undefined): StepResult {
