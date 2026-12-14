@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use js_sys::{Array, BigInt, Object, Reflect, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue};
 
+pub use wae_macros::wasm_object;
+
 /// 转换失败：说明期望什么、实际是什么。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(String);
@@ -25,6 +27,11 @@ impl Error {
     /// 借用说明文本。
     pub fn message(&self) -> &str {
         &self.0
+    }
+
+    /// 为一个字段的转换失败补上字段名。
+    pub fn field(name: &str, error: Error) -> Self {
+        Self(format!("field `{name}`: {}", error.0))
     }
 }
 
@@ -90,6 +97,25 @@ fn mismatch(expected: &str, value: &JsValue) -> Error {
 
 fn js_error(error: JsValue) -> Error {
     Error::new(format!("JS operation failed with {}", describe(&error)))
+}
+
+/// 新建一个空 JS 对象，供 [`wasm_object`] 生成的写入路径使用。
+pub fn new_object() -> Result<JsValue> {
+    Ok(Object::new().into())
+}
+
+/// 读取一个必须是对象的 JS 值的命名属性；缺失属性返回 `undefined`。
+pub fn object_field(value: &JsValue, name: &str) -> Result<JsValue> {
+    if !value.is_object() || Array::is_array(value) {
+        return Err(mismatch("object", value));
+    }
+    Reflect::get(value, &JsValue::from_str(name)).map_err(js_error)
+}
+
+/// 在 JS 对象上写一个命名属性。
+pub fn set_object_field(object: &JsValue, name: &str, value: JsValue) -> Result<()> {
+    Reflect::set(object, &JsValue::from_str(name), &value).map_err(js_error)?;
+    Ok(())
 }
 
 impl FromWasm for JsValue {
@@ -399,6 +425,95 @@ impl<T: ToWasm> ToWasm for HashMap<String, T> {
         }
         Ok(object.into())
     }
+}
+
+/// 自由形状的 JSON 值：对象、数组、字符串、布尔、数字与 `null` 原样映射。
+///
+/// 数字按 JS number 语义传递；精确的 64 位整数请建模成 `u64` / `i64` 字段，
+/// 本类型只承载没有宽度信息的载荷。
+impl FromWasm for serde_json::Value {
+    fn from_wasm(value: JsValue) -> Result<Self> {
+        json_from_js(&value)
+    }
+}
+
+impl ToWasm for serde_json::Value {
+    fn to_wasm(self) -> Result<JsValue> {
+        json_to_js(&self)
+    }
+}
+
+fn json_to_js(value: &serde_json::Value) -> Result<JsValue> {
+    Ok(match value {
+        serde_json::Value::Null => JsValue::NULL,
+        serde_json::Value::Bool(inner) => JsValue::from_bool(*inner),
+        serde_json::Value::Number(number) => match number.as_i64() {
+            Some(inner) => JsValue::from_f64(inner as f64),
+            None => JsValue::from_f64(number.as_f64().unwrap_or(f64::NAN)),
+        },
+        serde_json::Value::String(text) => JsValue::from_str(text),
+        serde_json::Value::Array(items) => {
+            let array = Array::new();
+            for item in items {
+                array.push(&json_to_js(item)?);
+            }
+            array.into()
+        }
+        serde_json::Value::Object(map) => {
+            let object = Object::new();
+            for (key, item) in map {
+                Reflect::set(object.as_ref(), &JsValue::from_str(key), &json_to_js(item)?).map_err(js_error)?;
+            }
+            object.into()
+        }
+    })
+}
+
+fn json_from_js(value: &JsValue) -> Result<serde_json::Value> {
+    if value.is_null() || value.is_undefined() {
+        return Ok(serde_json::Value::Null);
+    }
+    if let Some(inner) = value.as_bool() {
+        return Ok(serde_json::Value::Bool(inner));
+    }
+    if value.is_bigint() {
+        let big: BigInt = value.clone().unchecked_into();
+        if let Ok(exact) = u64::try_from(big.clone()) {
+            return Ok(serde_json::Value::Number(exact.into()));
+        }
+        if let Ok(exact) = i64::try_from(big) {
+            return Ok(serde_json::Value::Number(exact.into()));
+        }
+        return Err(Error::new("expected a bigint in the 64-bit range"));
+    }
+    if let Some(number) = value.as_f64() {
+        if number.is_finite() && number.fract() == 0.0 && number.abs() <= MAX_SAFE_INTEGER {
+            return Ok(serde_json::Value::Number((number as i64).into()));
+        }
+        return serde_json::Number::from_f64(number).map(serde_json::Value::Number).ok_or_else(|| Error::new("expected a finite number"));
+    }
+    if let Some(text) = value.as_string() {
+        return Ok(serde_json::Value::String(text));
+    }
+    if Array::is_array(value) {
+        let array: Array = value.clone().unchecked_into();
+        let mut items = Vec::with_capacity(array.length() as usize);
+        for index in 0..array.length() {
+            items.push(json_from_js(&array.get(index))?);
+        }
+        return Ok(serde_json::Value::Array(items));
+    }
+    if value.is_object() {
+        let keys = Reflect::own_keys(value).map_err(js_error)?;
+        let mut map = serde_json::Map::with_capacity(keys.length() as usize);
+        for index in 0..keys.length() {
+            let key = keys.get(index);
+            let name = key.as_string().ok_or_else(|| Error::new("expected string keys"))?;
+            map.insert(name, json_from_js(&Reflect::get(value, &key).map_err(js_error)?)?);
+        }
+        return Ok(serde_json::Value::Object(map));
+    }
+    Err(Error::new(format!("expected a JSON value, got {}", describe(value))))
 }
 
 /// 选择请求或报告里宽整数位置的谓词。

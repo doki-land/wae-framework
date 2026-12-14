@@ -1,10 +1,11 @@
 //! WAE 过程宏：N-API 函数导出、对象映射与模块注册。
 //!
-//! 生成代码一律通过门面 crate `::wae` 解析类型与辅助函数。
+//! 生成代码一律通过门面 crate `::wae` / `::wae_wasm` 解析类型与辅助函数。
 //!
-//! 三个宏分工：
+//! 四个宏分工：
 //! - `#[function]`：把 Rust 函数包成 Node-API 回调，并按签名生成类型元数据；
 //! - `#[object]`：为字段结构生成 `FromJs` / `ToJs` / `TsType`；
+//! - `#[wasm_object]`：为同一份字段结构生成 `FromWasm` / `ToWasm`；
 //! - `register_module!`：注册导出表，并挂上 `__waeTypes` 元数据。
 
 use proc_macro::TokenStream;
@@ -48,6 +49,24 @@ pub fn object(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
     let input = parse_macro_input!(item as DeriveInput);
     match expand_object(input) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+/// 让字段结构在 WASM 边界上可读可写。
+///
+/// 与 [`object`] 读取同一份字段定义：`snake_case` 映射 `camelCase`，
+/// 需要精确命名时在字段上写 `#[js_name = "..."]`。`Option<T>` 字段在
+/// JS 侧可省略，输出时为空则不写该键。与 `#[object]` 同时使用即可让
+/// 同一份类型驱动两端转换。
+#[proc_macro_attribute]
+pub fn wasm_object(attr: TokenStream, item: TokenStream) -> TokenStream {
+    if !attr.is_empty() {
+        return syn::Error::new(proc_macro2::Span::call_site(), "`#[wasm_object]` 不接受参数").to_compile_error().into();
+    }
+    let input = parse_macro_input!(item as DeriveInput);
+    match expand_wasm_object(input) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -1051,6 +1070,96 @@ fn expand_object(input: DeriveInput) -> syn::Result<TokenStream2> {
                     text: format!("export interface {} {}", #ts_name, __body),
                 });
                 #(#declarations)*
+            }
+        }
+    })
+}
+
+/// `#[wasm_object]`：与 [`expand_object`] 读取同一份字段定义，生成 WASM 侧转换。
+fn expand_wasm_object(input: DeriveInput) -> syn::Result<TokenStream2> {
+    let name = &input.ident;
+    if input.generics.params.iter().next().is_some() {
+        return Err(syn::Error::new_spanned(&input.generics, "`#[wasm_object]` 不支持泛型结构"));
+    }
+    let Data::Struct(data) = &input.data
+    else {
+        return Err(syn::Error::new_spanned(&input, "`#[wasm_object]` 只能用于结构体"));
+    };
+    let Fields::Named(fields) = &data.fields
+    else {
+        return Err(syn::Error::new_spanned(&input, "`#[wasm_object]` 需要具名字段"));
+    };
+
+    let mut collected = Vec::with_capacity(fields.named.len());
+    for field in &fields.named {
+        let ident = field.ident.clone().expect("named field");
+        let mut js_name = camel_case(&ident.to_string());
+        for attr in &field.attrs {
+            if attr.path().is_ident("js_name") {
+                let Meta::NameValue(MetaNameValue { value, .. }) = &attr.meta
+                else {
+                    return Err(syn::Error::new_spanned(attr, "`#[js_name = \"...\"]` 需要字符串字面量"));
+                };
+                js_name = expr_to_string(value)?;
+            }
+        }
+        collected.push(ObjectField { ident, ty: field.ty.clone(), js_name, optional: option_inner(&field.ty).is_some() });
+    }
+
+    let mut cleaned = input.clone();
+    if let Data::Struct(data) = &mut cleaned.data
+        && let Fields::Named(fields) = &mut data.fields
+    {
+        for field in &mut fields.named {
+            field.attrs.retain(|attr| !attr.path().is_ident("js_name"));
+        }
+    }
+
+    let from_fields = collected.iter().map(|field| {
+        let ident = &field.ident;
+        let ty = &field.ty;
+        let js_name = &field.js_name;
+        quote! {
+            #ident: (|| -> ::wae_wasm::Result<#ty> {
+                <#ty as ::wae_wasm::FromWasm>::from_wasm(::wae_wasm::object_field(&__value, #js_name)?)
+            })()
+            .map_err(|error: ::wae_wasm::Error| ::wae_wasm::Error::field(#js_name, error))?,
+        }
+    });
+
+    let to_fields = collected.iter().map(|field| {
+        let ident = &field.ident;
+        let js_name = &field.js_name;
+        if field.optional {
+            quote! {
+                if let Some(__field) = self.#ident {
+                    ::wae_wasm::set_object_field(&__object, #js_name, ::wae_wasm::ToWasm::to_wasm(__field)?)?;
+                }
+            }
+        }
+        else {
+            quote! {
+                ::wae_wasm::set_object_field(&__object, #js_name, ::wae_wasm::ToWasm::to_wasm(self.#ident)?)?;
+            }
+        }
+    });
+
+    Ok(quote! {
+        #cleaned
+
+        impl ::wae_wasm::FromWasm for #name {
+            fn from_wasm(__value: ::wae_wasm::JsValue) -> ::wae_wasm::Result<Self> {
+                Ok(Self {
+                    #(#from_fields)*
+                })
+            }
+        }
+
+        impl ::wae_wasm::ToWasm for #name {
+            fn to_wasm(self) -> ::wae_wasm::Result<::wae_wasm::JsValue> {
+                let __object = ::wae_wasm::new_object()?;
+                #(#to_fields)*
+                Ok(__object)
             }
         }
     })
