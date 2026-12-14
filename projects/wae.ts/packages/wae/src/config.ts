@@ -62,6 +62,26 @@ export type WaePlatformPackage = {
     main: string;
 };
 
+/**
+ * Browser WebAssembly build inputs.
+ *
+ * `wasm-pack` owns the Rust-to-JS glue; WAE owns where the crate lives, where
+ * the generated package is written, and which directory receives the staged
+ * copy. Product code keeps loading `pkg/` through its own facade.
+ */
+export type WaeWasmConfig = {
+    /** Rust crate directory relative to the project root. */
+    dir: string;
+    /** `wasm-pack --out-name`; defaults to the crate directory basename. */
+    outName?: string;
+    /** Output directory relative to the project root; defaults to `<dir>/pkg`. */
+    outDir?: string;
+    /** `wasm-pack --target`; defaults to `web`. */
+    target?: 'web' | 'nodejs' | 'bundler' | 'deno';
+    /** Directory that receives a clean copy of the built package. */
+    stage?: string;
+};
+
 export type WaeBuildStep = {
     name: WaeBuildStepName;
     dependsOn?: WaeBuildStepName[];
@@ -148,6 +168,7 @@ export type WaeAuditConfig = {
 
 export type WaeConfig = {
     native?: WaeNativeConfig;
+    wasm?: WaeWasmConfig;
     packages?: WaePlatformPackage[];
     build?: WaeBuildConfig;
     skills?: WaeSkillsConfig;
@@ -591,10 +612,11 @@ class StaticParser {
 /** Validate the parsed object against the `wae.config.ts` schema, rejecting unknown keys. */
 export function validateConfig(raw: unknown, file = WAE_CONFIG_FILE): WaeConfig {
     const root = expectObject(raw, file);
-    assertKeys(root, ['native', 'packages', 'build', 'skills', 'release', 'ci', 'install', 'audit', 'window'], file);
+    assertKeys(root, ['native', 'wasm', 'packages', 'build', 'skills', 'release', 'ci', 'install', 'audit', 'window'], file);
 
     const config: WaeConfig = {};
     if (root.native !== undefined) config.native = validateNative(root.native, `${file}#native`);
+    if (root.wasm !== undefined) config.wasm = validateWasm(root.wasm, `${file}#wasm`);
     if (root.packages !== undefined) config.packages = validatePackages(root.packages, `${file}#packages`);
     if (root.build !== undefined) config.build = validateBuild(root.build, `${file}#build`);
     if (root.skills !== undefined) config.skills = validateSkills(root.skills, `${file}#skills`);
@@ -666,6 +688,19 @@ function validateNative(value: unknown, where: string): WaeNativeConfig {
             dir: expectString(target.dir, `${where}.targets[${index}].dir`),
         });
     }
+    return config;
+}
+
+function validateWasm(value: unknown, where: string): WaeWasmConfig {
+    const obj = expectObject(value, where);
+    assertKeys(obj, ['dir', 'outName', 'outDir', 'target', 'stage'], where);
+    const config: WaeWasmConfig = { dir: expectString(obj.dir, `${where}.dir`) };
+    if (obj.outName !== undefined) config.outName = expectString(obj.outName, `${where}.outName`);
+    if (obj.outDir !== undefined) config.outDir = expectString(obj.outDir, `${where}.outDir`);
+    if (obj.target !== undefined) {
+        config.target = expectEnum(obj.target, ['web', 'nodejs', 'bundler', 'deno'] as const, `${where}.target`);
+    }
+    if (obj.stage !== undefined) config.stage = expectString(obj.stage, `${where}.stage`);
     return config;
 }
 

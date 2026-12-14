@@ -11,7 +11,10 @@
             "native-build": "构建一个已配置的原生 target 并暂存到对应平台包",
             "native-stage": "把已构建的原生产物暂存到对应平台包",
             "native-smoke": "加载暂存的 addon，校验版本、能力、probe 与审计",
-            "native-audit": "查询原生 addon 写入的审计记录"
+            "native-audit": "查询原生 addon 写入的审计记录",
+            "wasm": "构建并暂存 wae.config.ts 中配置的浏览器 WebAssembly 包",
+            "wasm-build": "构建配置的 WASM 包；设置了暂存目录时一并暂存",
+            "wasm-stage": "把已构建的 WASM 包复制到暂存目录"
         },
         "opt": {
             "template": "模板 id：open-tools（最小工具）或 open-app（Open-X 应用骨架）",
@@ -74,6 +77,10 @@
             "native-build-plan": "原生构建将{action} `{target}` → {dest}",
             "native-stage-plan": "原生暂存将复制已构建 cdylib `{crate}` → {dest}",
             "native-staged": "原生 addon 已暂存：{dest}",
+            "wasm-build-plan": "WASM 构建将为 `{crate}` 运行 wasm-pack → {out}",
+            "wasm-stage-plan": "WASM 暂存将复制 {out} → {dest}",
+            "wasm-built": "WASM 包已构建：{out}",
+            "wasm-staged": "WASM 包已暂存：{dest}",
             "dist-staged": "已暂存 → {dest}",
             "native-smoke-ok": "原生冒烟通过：{addon} version={version} platform={platform} arch={arch} probe={probe} audit={audit}",
             "publish-verified": "已校验 {count} 个包 @ {version}{tagSuffix}；推送 tag v{version} 即经 Trusted Publisher（OIDC）发布",

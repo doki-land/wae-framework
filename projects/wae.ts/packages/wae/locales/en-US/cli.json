@@ -11,7 +11,10 @@
             "native-build": "Build one configured native target and stage it into its platform package",
             "native-stage": "Stage an already built native artifact into its platform package",
             "native-smoke": "Load the staged addon and verify version, capabilities, probe and audit",
-            "native-audit": "Query the audit records written by the native addon"
+            "native-audit": "Query the audit records written by the native addon",
+            "wasm": "Build and stage browser WebAssembly packages configured in wae.config.ts",
+            "wasm-build": "Build the configured WASM package and stage it when a stage directory is set",
+            "wasm-stage": "Copy the built WASM package into its staged directory"
         },
         "opt": {
             "template": "Template id: open-tools (minimal tool) or open-app (Open-X application skeleton)",
@@ -74,6 +77,10 @@
             "native-build-plan": "native build would {action} `{target}` → {dest}",
             "native-stage-plan": "native stage would copy the built cdylib for `{crate}` → {dest}",
             "native-staged": "native addon staged at {dest}",
+            "wasm-build-plan": "wasm build would run wasm-pack for `{crate}` → {out}",
+            "wasm-stage-plan": "wasm stage would copy {out} → {dest}",
+            "wasm-built": "wasm package built at {out}",
+            "wasm-staged": "wasm package staged at {dest}",
             "dist-staged": "staged → {dest}",
             "native-smoke-ok": "native smoke ok: {addon} version={version} platform={platform} arch={arch} probe={probe} audit={audit}",
             "publish-verified": "verified {count} package(s) at {version}{tagSuffix}; push tag v{version} to publish via Trusted Publisher (OIDC)",

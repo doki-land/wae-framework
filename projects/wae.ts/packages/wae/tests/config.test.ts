@@ -143,6 +143,50 @@ test('`ci`, `install` and `audit` reject invalid values as config_invalid', () =
     }
 });
 
+test('`wasm` keeps the crate layout and rejects unknown keys', () => {
+    const config = parseConfigSource(`
+        export default defineConfig({
+            wasm: {
+                dir: 'crates/tool-wasm',
+                outName: 'tool',
+                outDir: 'dist/wasm',
+                target: 'nodejs',
+                stage: 'packages/tool-wasm',
+            },
+        });
+    `);
+    assert.deepEqual(config.wasm, {
+        dir: 'crates/tool-wasm',
+        outName: 'tool',
+        outDir: 'dist/wasm',
+        target: 'nodejs',
+        stage: 'packages/tool-wasm',
+    });
+    // Optional keys stay absent: the CLI applies the wasm-pack defaults.
+    assert.deepEqual(parseConfigSource(`export default defineConfig({ wasm: { dir: 'crates/tool-wasm' } });`).wasm, {
+        dir: 'crates/tool-wasm',
+    });
+
+    const cases: Array<[string, RegExp]> = [
+        [`wasm: {}`, /wasm\.dir: expected a non-empty string/],
+        [`wasm: { dir: '  ' }`, /wasm\.dir: expected a non-empty string/],
+        [`wasm: { dir: 'crates/tool', target: 'wasm32-unknown-unknown' }`, /wasm\.target: expected one of web, nodejs, bundler, deno/],
+        [`wasm: { dir: 'crates/tool', outName: 7 }`, /wasm\.outName: expected a non-empty string/],
+        [`wasm: { dir: 'crates/tool', outDir: '' }`, /wasm\.outDir: expected a non-empty string/],
+        [`wasm: { dir: 'crates/tool', stage: false }`, /wasm\.stage: expected a non-empty string/],
+        [`wasm: { dir: 'crates/tool', profile: 'release' }`, /unknown key `profile`/],
+    ];
+    for (const [body, pattern] of cases) {
+        assert.throws(
+            () => parseConfigSource(`export default defineConfig({ ${body} });`),
+            (error: unknown) => error instanceof WaeConfigError
+                && error.code === 'config_invalid'
+                && pattern.test(error.message),
+            body,
+        );
+    }
+});
+
 test('`window` requires an explicit mode and rejects cross-mode fields', () => {
     const cases: Array<[string, RegExp, string]> = [
         [`window: {}`, /window\.mode: expected one of/, WAE_WINDOW_CODES.invalid],

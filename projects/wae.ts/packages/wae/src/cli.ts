@@ -16,6 +16,7 @@ import {
     WAE_CONFIG_FILE,
     type WaeNativeConfig,
     type WaeNativeTarget,
+    type WaeWasmConfig,
 } from './config.js';
 import { defineConfig } from './config.js';
 import { runBuild, readWorkspaceVersion } from './build.js';
@@ -41,6 +42,7 @@ import {
     capabilityMismatch,
     type NativeAuditFilter,
 } from './native.js';
+import { runWasmPack, stageWasmPackage, wasmBuildRequest, type WasmBuildOptions } from './wasm-stage.js';
 import { localesRoot, packageVersion, SCAFFOLD_TEMPLATES, type ScaffoldTemplate, templateRoot } from './paths.js';
 
 export { defineConfig };
@@ -60,6 +62,7 @@ export type {
     WaeReleasePackage,
     WaeSkillsConfig,
     WaeSkillsPackage,
+    WaeWasmConfig,
 } from './config.js';
 export { WAE_WINDOW_CODES, WAE_WINDOW_HOST_SUPPORT, WAE_WINDOW_MODES, resolveWindowPolicy, windowModeSupport } from './window.js';
 export type { WaeChildWindows, WaeSecondLaunch, WaeWindowConfig, WaeWindowHostSupport, WaeWindowMode, WaeWindowPolicy } from './window.js';
@@ -135,6 +138,16 @@ export function buildCli(runtime: CreateCliOptions = {}) {
         .option('--limit <n>', 'cli.opt.limit', { coerce: (raw) => nonNegativeInt(raw, '--limit') })
         .option('--json', 'cli.opt.json')
         .actionCtx(async (options, _args, ctx) => cmdNativeAudit(options, ctx));
+
+    const wasm = cli.command('wasm', 'cli.cmd.wasm');
+    wasm.command('build', 'cli.cmd.wasm-build')
+        .option('--project <dir>', 'cli.opt.project')
+        .option('--dry-run', 'cli.opt.dry-run')
+        .actionCtx(async (options, _args, ctx) => cmdWasmBuild(options, ctx));
+    wasm.command('stage', 'cli.cmd.wasm-stage')
+        .option('--project <dir>', 'cli.opt.project')
+        .option('--dry-run', 'cli.opt.dry-run')
+        .actionCtx(async (options, _args, ctx) => cmdWasmStage(options, ctx));
 
     return cli;
 }
@@ -321,6 +334,70 @@ async function cmdNativeStage(options: ParsedOptions, ctx: CommandContext): Prom
         const artifact = findNativeArtifact(nativeBuildRequest(plan.root, plan.native, plan.target));
         const staged = stageBuiltArtifact(artifact, path.resolve(plan.root, plan.target.dir), plan.target.nodeFile);
         ctx.emitResult({ staged }, ctx.t('cli.result.native-staged', { dest: staged }));
+        return EXIT.OK;
+    } catch (error) {
+        return emitDomainFailure(ctx, error);
+    }
+}
+
+type WasmPlan = { root: string; wasm: WaeWasmConfig; request: WasmBuildOptions };
+
+/** Load the config and resolve the configured WASM package. */
+function wasmPlan(options: ParsedOptions): WasmPlan {
+    const startDir = typeof options.project === 'string' ? path.resolve(options.project) : process.cwd();
+    const loaded = loadConfig(startDir);
+    if (loaded.config?.wasm === undefined) {
+        throw new WaeBuildError(
+            BUILD_CODES.targetMissing,
+            `\`wasm\` is not configured in ${WAE_CONFIG_FILE}`,
+            { attempts: [loaded.path ?? path.join(loaded.root, WAE_CONFIG_FILE)] },
+        );
+    }
+    return { root: loaded.root, wasm: loaded.config.wasm, request: wasmBuildRequest(loaded.root, loaded.config.wasm) };
+}
+
+async function cmdWasmBuild(options: ParsedOptions, ctx: CommandContext): Promise<number> {
+    try {
+        const plan = wasmPlan(options);
+        const out = path.resolve(plan.root, plan.request.outDir);
+        if (options['dry-run'] === true) {
+            ctx.emitResult(
+                { dryRun: true, action: 'build', out },
+                ctx.t('cli.result.wasm-build-plan', { crate: plan.request.dir, out }),
+            );
+            return EXIT.OK;
+        }
+        runWasmPack(plan.request);
+        const staged =
+            plan.wasm.stage === undefined ? undefined : stageWasmPackage(plan.root, plan.request.outDir, plan.wasm.stage);
+        ctx.emitResult(
+            { built: out, ...(staged === undefined ? {} : { staged }) },
+            staged === undefined
+                ? ctx.t('cli.result.wasm-built', { out })
+                : ctx.t('cli.result.wasm-staged', { dest: staged }),
+        );
+        return EXIT.OK;
+    } catch (error) {
+        return emitDomainFailure(ctx, error);
+    }
+}
+
+async function cmdWasmStage(options: ParsedOptions, ctx: CommandContext): Promise<number> {
+    try {
+        const plan = wasmPlan(options);
+        if (plan.wasm.stage === undefined) {
+            throw new WaeBuildError(BUILD_CODES.targetMissing, '`wasm.stage` is not configured in wae.config.ts');
+        }
+        const dest = path.resolve(plan.root, plan.wasm.stage);
+        if (options['dry-run'] === true) {
+            ctx.emitResult(
+                { dryRun: true, action: 'stage', dest },
+                ctx.t('cli.result.wasm-stage-plan', { out: path.resolve(plan.root, plan.request.outDir), dest }),
+            );
+            return EXIT.OK;
+        }
+        const staged = stageWasmPackage(plan.root, plan.request.outDir, plan.wasm.stage);
+        ctx.emitResult({ staged }, ctx.t('cli.result.wasm-staged', { dest: staged }));
         return EXIT.OK;
     } catch (error) {
         return emitDomainFailure(ctx, error);
