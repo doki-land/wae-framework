@@ -8,8 +8,15 @@ WAE meta CLI (sole bin: `wae`). Built on `@wae/commander` for scaffolding, build
 wae new <name> [--with-gui] [--out <dir>]
 wae build --project <dir> --package <name>
 wae dist --project <dir> --package <name> --out <dir> --file <name>
+wae wasm build --project <dir>
+wae wasm stage --project <dir>
+wae wasm smoke --project <dir>
 wae publish --dir <path> [--dir <path>...] [--execute]
 ```
+
+`wasm` reads the `wasm` block of `wae.config.ts`, runs `wasm-pack`, verifies the
+generated package, copies it to `wasm.stage` and runs `wasm.smoke` when set.
+`wae build` runs the same step between `skills` and `staging`.
 
 Product strings live in this package's `locales/`. Framework chrome comes from `@wae/commander`.
 
