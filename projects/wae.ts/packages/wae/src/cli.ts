@@ -374,10 +374,12 @@ async function cmdWasmBuild(options: ParsedOptions, ctx: CommandContext): Promis
             return EXIT.OK;
         }
         runWasmPack(plan.request);
+        // wasm-pack can exit 0 with a partial package; refuse to stage one.
+        const report = inspectWasmPackage(out, plan.request.outName);
         const staged =
             plan.wasm.stage === undefined ? undefined : stageWasmPackage(plan.root, plan.request.outDir, plan.wasm.stage);
         ctx.emitResult(
-            { built: out, ...(staged === undefined ? {} : { staged }) },
+            { built: out, files: report.files.length, ...(staged === undefined ? {} : { staged }) },
             staged === undefined
                 ? ctx.t('cli.result.wasm-built', { out })
                 : ctx.t('cli.result.wasm-staged', { dest: staged }),
