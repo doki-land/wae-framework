@@ -39,7 +39,7 @@ first `Cargo.lock` is committed.
 ## Commands
 
 ```sh
-pnpm run build         # wae build: native → types → TS → UI → skills → staging
+pnpm run build         # wae build: native → types → TS → UI → skills → WASM → staging
 pnpm run build:napi    # build one configured native target and stage it
 pnpm run stage:napi    # restage an already built native artifact
 pnpm run smoke:napi    # load the staged addon and verify capabilities

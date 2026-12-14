@@ -3,7 +3,7 @@
         "intro": "WAE meta CLI — scaffold, build, stage native npm addons, and publish.",
         "cmd": {
             "new": "Scaffold a project from the open-tools or open-app template",
-            "build": "Run the configured build: native → TS → UI → skills → staging",
+            "build": "Run the configured build: native → TS → UI → skills → WASM → staging",
             "dist": "Build and stage a cdylib into an npm platform package directory",
             "publish": "Verify npm package directories for a tag release; publishing needs Trusted Publisher (OIDC)",
             "native": "Inspect the native addon: resolved path, version, capabilities, audit",

@@ -3,7 +3,7 @@
         "intro": "WAE 元 CLI — 脚手架、构建、原生 npm 暂存与发布。",
         "cmd": {
             "new": "从 open-tools 或 open-app 模板脚手架新建项目",
-            "build": "按配置执行构建：native → TS → UI → skills → staging",
+            "build": "按配置执行构建：native → TS → UI → skills → WASM → staging",
             "dist": "构建并把 cdylib 暂存到 npm 平台包目录",
             "publish": "校验 npm 包目录与 tag 发布一致性；实际发布走 Trusted Publisher（OIDC）",
             "native": "检查原生 addon：解析路径、版本、能力与审计",

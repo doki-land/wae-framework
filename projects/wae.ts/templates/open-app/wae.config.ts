@@ -5,7 +5,7 @@
  * cannot run commands, spawn processes, or branch on `process.env`. Every
  * relative path resolves against this directory.
  *
- * `wae build` runs `native → types → ts → ui → skills → staging` in that order and
+ * `wae build` runs `native → types → ts → ui → skills → wasm → staging` in that order and
  * fails with a stable `build_*` code instead of skipping a missing artifact.
  */
 import { defineConfig } from '@wae/wae';
