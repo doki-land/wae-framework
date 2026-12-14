@@ -190,6 +190,59 @@ test('`wasm` keeps the crate layout and rejects unknown keys', () => {
     }
 });
 
+test('`installer` normalizes product, payload and scope', () => {
+    const config = parseConfigSource(`
+        export default defineConfig({
+            installer: {
+                product: {
+                    name: 'MyJarvis',
+                    version: '0.1.0',
+                    manufacturer: 'VMZ',
+                    upgradeCode: '00112233-4455-6677-8899-aabbccddeeff',
+                },
+                payload: [
+                    { source: 'dist/MyJarvis/MyJarvis.exe' },
+                    { source: 'dist/MyJarvis/ui', directory: 'ui' },
+                ],
+                scope: 'per-user',
+                majorUpgrade: true,
+            },
+        });
+    `);
+    assert.equal(config.installer?.product.language, undefined);
+    assert.deepEqual(config.installer?.payload, [
+        { source: 'dist/MyJarvis/MyJarvis.exe' },
+        { source: 'dist/MyJarvis/ui', directory: 'ui' },
+    ]);
+    assert.equal(config.installer?.scope, 'per-user');
+    assert.equal(config.installer?.majorUpgrade, true);
+
+    const cases: Array<[string, RegExp]> = [
+        [`installer: {}`, /installer\.product: expected an object/],
+        [
+            `installer: { product: { name: 'A', version: '0.1.0', manufacturer: 'M', upgradeCode: 'x' }, payload: [] }`,
+            /installer\.payload: must be a non-empty array/,
+        ],
+        [
+            `installer: { product: { name: 'A', version: '0.1.0', manufacturer: 'M', upgradeCode: 'x' }, payload: [{ source: 'a' }], scope: 'everyone' }`,
+            /installer\.scope: expected one of/,
+        ],
+        [
+            `installer: { product: { name: 'A', version: '0.1.0', manufacturer: 'M', upgradeCode: 'x' }, payload: [{ source: 'a', target: 'system32' }] }`,
+            /installer\.payload\[0\]\.target: expected one of/,
+        ],
+    ];
+    for (const [body, pattern] of cases) {
+        assert.throws(
+            () => parseConfigSource(`export default defineConfig({ ${body} });`),
+            (error: unknown) => error instanceof WaeConfigError
+                && error.code === 'config_invalid'
+                && pattern.test(error.message),
+            body,
+        );
+    }
+});
+
 test('`window` requires an explicit mode and rejects cross-mode fields', () => {
     const cases: Array<[string, RegExp, string]> = [
         [`window: {}`, /window\.mode: expected one of/, WAE_WINDOW_CODES.invalid],

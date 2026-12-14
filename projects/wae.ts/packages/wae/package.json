@@ -37,7 +37,7 @@
         "build": "tsc -p tsconfig.json",
         "prepack": "node scripts/vendor-templates.mjs",
         "test": "node --import ../wae-commander/scripts/resolve-ts-from-js.mjs --test --experimental-strip-types ./tests/*.test.ts",
-        "test:wasm": "node --import ../wae-commander/scripts/resolve-ts-from-js.mjs --test --experimental-strip-types ./tests/wasm-e2e.test.ts"
+        "test:wasm": "node --import ../wae-commander/scripts/resolve-ts-from-js.mjs --test --experimental-strip-types ./tests/wasm-e2e.check.ts"
     },
     "dependencies": {
         "@wae/commander": "workspace:*"
