@@ -42,6 +42,7 @@ import {
     capabilityMismatch,
     type NativeAuditFilter,
 } from './native.js';
+import { inspectWasmPackage, runWasmSmoke } from './wasm-smoke.js';
 import { runWasmPack, stageWasmPackage, wasmBuildRequest, type WasmBuildOptions } from './wasm-stage.js';
 import { localesRoot, packageVersion, SCAFFOLD_TEMPLATES, type ScaffoldTemplate, templateRoot } from './paths.js';
 
@@ -148,6 +149,10 @@ export function buildCli(runtime: CreateCliOptions = {}) {
         .option('--project <dir>', 'cli.opt.project')
         .option('--dry-run', 'cli.opt.dry-run')
         .actionCtx(async (options, _args, ctx) => cmdWasmStage(options, ctx));
+    wasm.command('smoke', 'cli.cmd.wasm-smoke')
+        .option('--project <dir>', 'cli.opt.project')
+        .option('--dry-run', 'cli.opt.dry-run')
+        .actionCtx(async (options, _args, ctx) => cmdWasmSmoke(options, ctx));
 
     return cli;
 }
@@ -398,6 +403,33 @@ async function cmdWasmStage(options: ParsedOptions, ctx: CommandContext): Promis
         }
         const staged = stageWasmPackage(plan.root, plan.request.outDir, plan.wasm.stage);
         ctx.emitResult({ staged }, ctx.t('cli.result.wasm-staged', { dest: staged }));
+        return EXIT.OK;
+    } catch (error) {
+        return emitDomainFailure(ctx, error);
+    }
+}
+
+async function cmdWasmSmoke(options: ParsedOptions, ctx: CommandContext): Promise<number> {
+    try {
+        const plan = wasmPlan(options);
+        const dir = path.resolve(plan.root, plan.request.outDir);
+        const script = plan.wasm.smoke;
+        if (options['dry-run'] === true) {
+            ctx.emitResult(
+                { dryRun: true, action: 'smoke', dir, ...(script === undefined ? {} : { smoke: script }) },
+                script === undefined
+                    ? ctx.t('cli.result.wasm-smoke-plan', { dir })
+                    : ctx.t('cli.result.wasm-smoke-plan-script', { dir, script }),
+            );
+            return EXIT.OK;
+        }
+        const report = inspectWasmPackage(dir, plan.request.outName);
+        if (script !== undefined) runWasmSmoke(plan.root, report, script);
+        const bytes = report.files.reduce((total, file) => total + file.bytes, 0);
+        ctx.emitResult(
+            { dir: report.dir, files: report.files, ...(script === undefined ? {} : { smoke: script }) },
+            ctx.t('cli.result.wasm-smoke-ok', { dir: report.dir, files: String(report.files.length), bytes: String(bytes) }),
+        );
         return EXIT.OK;
     } catch (error) {
         return emitDomainFailure(ctx, error);

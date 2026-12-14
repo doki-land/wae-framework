@@ -14,7 +14,8 @@
             "native-audit": "查询原生 addon 写入的审计记录",
             "wasm": "构建并暂存 wae.config.ts 中配置的浏览器 WebAssembly 包",
             "wasm-build": "构建配置的 WASM 包；设置了暂存目录时一并暂存",
-            "wasm-stage": "把已构建的 WASM 包复制到暂存目录"
+            "wasm-stage": "把已构建的 WASM 包复制到暂存目录",
+            "wasm-smoke": "校验已构建的 WASM 包并运行配置的冒烟脚本"
         },
         "opt": {
             "template": "模板 id：open-tools（最小工具）或 open-app（Open-X 应用骨架）",
@@ -81,6 +82,9 @@
             "wasm-stage-plan": "WASM 暂存将复制 {out} → {dest}",
             "wasm-built": "WASM 包已构建：{out}",
             "wasm-staged": "WASM 包已暂存：{dest}",
+            "wasm-smoke-plan": "WASM 冒烟将校验 {dir}",
+            "wasm-smoke-plan-script": "WASM 冒烟将校验 {dir} 并运行 {script}",
+            "wasm-smoke-ok": "WASM 冒烟通过：{dir} 内 {files} 个文件，共 {bytes} 字节",
             "dist-staged": "已暂存 → {dest}",
             "native-smoke-ok": "原生冒烟通过：{addon} version={version} platform={platform} arch={arch} probe={probe} audit={audit}",
             "publish-verified": "已校验 {count} 个包 @ {version}{tagSuffix}；推送 tag v{version} 即经 Trusted Publisher（OIDC）发布",

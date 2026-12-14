@@ -80,6 +80,8 @@ export type WaeWasmConfig = {
     target?: 'web' | 'nodejs' | 'bundler' | 'deno';
     /** Directory that receives a clean copy of the built package. */
     stage?: string;
+    /** ES module run by `wasm smoke`; gets the package directory in `WAE_WASM_PACKAGE`. */
+    smoke?: string;
 };
 
 export type WaeBuildStep = {
@@ -693,7 +695,7 @@ function validateNative(value: unknown, where: string): WaeNativeConfig {
 
 function validateWasm(value: unknown, where: string): WaeWasmConfig {
     const obj = expectObject(value, where);
-    assertKeys(obj, ['dir', 'outName', 'outDir', 'target', 'stage'], where);
+    assertKeys(obj, ['dir', 'outName', 'outDir', 'target', 'stage', 'smoke'], where);
     const config: WaeWasmConfig = { dir: expectString(obj.dir, `${where}.dir`) };
     if (obj.outName !== undefined) config.outName = expectString(obj.outName, `${where}.outName`);
     if (obj.outDir !== undefined) config.outDir = expectString(obj.outDir, `${where}.outDir`);
@@ -701,6 +703,7 @@ function validateWasm(value: unknown, where: string): WaeWasmConfig {
         config.target = expectEnum(obj.target, ['web', 'nodejs', 'bundler', 'deno'] as const, `${where}.target`);
     }
     if (obj.stage !== undefined) config.stage = expectString(obj.stage, `${where}.stage`);
+    if (obj.smoke !== undefined) config.smoke = expectString(obj.smoke, `${where}.smoke`);
     return config;
 }
 

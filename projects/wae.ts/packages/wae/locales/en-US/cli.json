@@ -14,7 +14,8 @@
             "native-audit": "Query the audit records written by the native addon",
             "wasm": "Build and stage browser WebAssembly packages configured in wae.config.ts",
             "wasm-build": "Build the configured WASM package and stage it when a stage directory is set",
-            "wasm-stage": "Copy the built WASM package into its staged directory"
+            "wasm-stage": "Copy the built WASM package into its staged directory",
+            "wasm-smoke": "Verify the built WASM package and run the configured smoke script"
         },
         "opt": {
             "template": "Template id: open-tools (minimal tool) or open-app (Open-X application skeleton)",
@@ -81,6 +82,9 @@
             "wasm-stage-plan": "wasm stage would copy {out} → {dest}",
             "wasm-built": "wasm package built at {out}",
             "wasm-staged": "wasm package staged at {dest}",
+            "wasm-smoke-plan": "wasm smoke would verify {dir}",
+            "wasm-smoke-plan-script": "wasm smoke would verify {dir} and run {script}",
+            "wasm-smoke-ok": "wasm smoke ok: {files} file(s), {bytes} byte(s) in {dir}",
             "dist-staged": "staged → {dest}",
             "native-smoke-ok": "native smoke ok: {addon} version={version} platform={platform} arch={arch} probe={probe} audit={audit}",
             "publish-verified": "verified {count} package(s) at {version}{tagSuffix}; push tag v{version} to publish via Trusted Publisher (OIDC)",

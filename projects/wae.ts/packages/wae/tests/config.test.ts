@@ -152,6 +152,7 @@ test('`wasm` keeps the crate layout and rejects unknown keys', () => {
                 outDir: 'dist/wasm',
                 target: 'nodejs',
                 stage: 'packages/tool-wasm',
+                smoke: 'tests/wasm-smoke.mjs',
             },
         });
     `);
@@ -161,6 +162,7 @@ test('`wasm` keeps the crate layout and rejects unknown keys', () => {
         outDir: 'dist/wasm',
         target: 'nodejs',
         stage: 'packages/tool-wasm',
+        smoke: 'tests/wasm-smoke.mjs',
     });
     // Optional keys stay absent: the CLI applies the wasm-pack defaults.
     assert.deepEqual(parseConfigSource(`export default defineConfig({ wasm: { dir: 'crates/tool-wasm' } });`).wasm, {
@@ -174,6 +176,7 @@ test('`wasm` keeps the crate layout and rejects unknown keys', () => {
         [`wasm: { dir: 'crates/tool', outName: 7 }`, /wasm\.outName: expected a non-empty string/],
         [`wasm: { dir: 'crates/tool', outDir: '' }`, /wasm\.outDir: expected a non-empty string/],
         [`wasm: { dir: 'crates/tool', stage: false }`, /wasm\.stage: expected a non-empty string/],
+        [`wasm: { dir: 'crates/tool', smoke: 1 }`, /wasm\.smoke: expected a non-empty string/],
         [`wasm: { dir: 'crates/tool', profile: 'release' }`, /unknown key `profile`/],
     ];
     for (const [body, pattern] of cases) {
