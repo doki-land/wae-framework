@@ -26,3 +26,28 @@ jobs:
         run: pnpm run build:ts
       - name: Test
         run: pnpm run test:ts
+
+  wasm:
+    name: WASM value contract (node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: latest
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install
+        run: pnpm install --no-frozen-lockfile
+      - name: Build
+        run: pnpm run build:ts
+      - name: Build the sample package and run the shared WASM contract
+        run: pnpm --filter @wae/wae run test:wasm
