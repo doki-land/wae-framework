@@ -299,11 +299,16 @@ impl ToWasm for Bytes {
     }
 }
 
-/// `Option<T>` 把缺失、`undefined` 与显式 `null` 都视为 `None`。
+/// `Option<T>` 表示可选字段：缺失属性与 `undefined` 是 `None`。
+///
+/// 显式 `null` 必须用 [`Nullable`] 建模。
 impl<T: FromWasm> FromWasm for Option<T> {
     fn from_wasm(value: JsValue) -> Result<Self> {
-        if value.is_undefined() || value.is_null() {
+        if value.is_undefined() {
             return Ok(None);
+        }
+        if value.is_null() {
+            return Err(Error::new("expected undefined or an omitted field, got null; use Nullable<T> for explicit null"));
         }
         T::from_wasm(value).map(Some)
     }
@@ -314,6 +319,33 @@ impl<T: ToWasm> ToWasm for Option<T> {
         match self {
             Some(value) => value.to_wasm(),
             None => Ok(JsValue::UNDEFINED),
+        }
+    }
+}
+
+/// 显式 `null`：`None` 与 JS `null` 双向映射。
+///
+/// `undefined` 与缺失属性不是合法输入；需要可选语义时用 `Option<T>`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Nullable<T>(pub Option<T>);
+
+impl<T: FromWasm> FromWasm for Nullable<T> {
+    fn from_wasm(value: JsValue) -> Result<Self> {
+        if value.is_null() {
+            return Ok(Self(None));
+        }
+        if value.is_undefined() {
+            return Err(Error::new("expected null or a value, got undefined"));
+        }
+        T::from_wasm(value).map(|inner| Self(Some(inner)))
+    }
+}
+
+impl<T: ToWasm> ToWasm for Nullable<T> {
+    fn to_wasm(self) -> Result<JsValue> {
+        match self.0 {
+            Some(value) => value.to_wasm(),
+            None => Ok(JsValue::NULL),
         }
     }
 }

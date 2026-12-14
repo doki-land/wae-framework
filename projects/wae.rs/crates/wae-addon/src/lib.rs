@@ -16,7 +16,7 @@ use std::{
 };
 
 use wae::{
-    Bytes, CallContext, Error, Result,
+    Bytes, CallContext, Error, Nullable, Result,
     audit::{ActorKind, Auditor, Mode, Query, napi_call},
     class, function, object, register_module,
     webview::{IpcHandler, IpcOutcome, IpcSink, OpenOptions},
@@ -75,6 +75,8 @@ struct WideSample {
     id: u64,
     /// 可选的有符号偏移。
     delta: Option<i64>,
+    /// 显式为 `null` 或一段文本。
+    note: Nullable<String>,
     /// 字节视图。
     payload: Bytes,
     /// 双精度值，用于核对 NaN、无穷与负零。

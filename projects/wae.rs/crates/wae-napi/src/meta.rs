@@ -66,6 +66,16 @@ impl<T: TsType> TsType for Option<T> {
     }
 }
 
+impl<T: TsType> TsType for crate::Nullable<T> {
+    fn ts_type() -> String {
+        format!("{} | null", T::ts_type())
+    }
+
+    fn declarations(out: &mut Vec<TypeDecl>) {
+        T::declarations(out);
+    }
+}
+
 impl<T: TsType> TsType for Vec<T> {
     fn ts_type() -> String {
         format!("Array<{}>", T::ts_type())

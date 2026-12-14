@@ -289,14 +289,17 @@ impl ToJs for Bytes {
     }
 }
 
-/// `Option<T>` 把缺失属性、`undefined` 与显式 `null` 都视为 `None`。
+/// `Option<T>` 表示可选字段：缺失属性与 `undefined` 是 `None`。
 ///
-/// 需要区分「未提供」与「显式为 null」的字段必须单独建模；
-/// 本层不替调用方猜测语义。
+/// 显式 `null` 是独立的 JS 值，必须用 [`Nullable`] 建模；
+/// 本层不再把 `null` 悄悄折叠成 `None`。
 impl<T: FromJs> FromJs for Option<T> {
     fn from_js(value: JsValue) -> Result<Self> {
-        if value.is_undefined()? || value.type_of()? == crate::sys::napi_null {
+        if value.is_undefined()? {
             return Ok(None);
+        }
+        if value.type_of()? == crate::sys::napi_null {
+            return Err(Error::new("expected undefined or an omitted field, got null; use Nullable<T> for explicit null"));
         }
         T::from_js(value).map(Some)
     }
@@ -307,6 +310,33 @@ impl<T: ToJs> ToJs for Option<T> {
         match self {
             Some(value) => value.to_js(env),
             None => env.undefined(),
+        }
+    }
+}
+
+/// 显式 `null`：`None` 与 JS `null` 双向映射。
+///
+/// `undefined` 与缺失属性不是合法输入；需要可选语义时用 `Option<T>`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Nullable<T>(pub Option<T>);
+
+impl<T: FromJs> FromJs for Nullable<T> {
+    fn from_js(value: JsValue) -> Result<Self> {
+        if value.type_of()? == crate::sys::napi_null {
+            return Ok(Self(None));
+        }
+        if value.is_undefined()? {
+            return Err(Error::new("expected null or a value, got undefined"));
+        }
+        T::from_js(value).map(|inner| Self(Some(inner)))
+    }
+}
+
+impl<T: ToJs> ToJs for Nullable<T> {
+    fn to_js(self, env: Env) -> Result<JsValue> {
+        match self.0 {
+            Some(value) => value.to_js(env),
+            None => env.null(),
         }
     }
 }
