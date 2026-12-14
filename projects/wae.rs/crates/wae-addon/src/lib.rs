@@ -95,7 +95,7 @@ struct WideSample {
 struct AuditFilter {
     /// `user` 或 `agent`。
     kind: Option<String>,
-    /// actor id。
+    /// 审计主体 id。
     id: Option<String>,
     /// 能力名。
     capability: Option<String>,

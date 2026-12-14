@@ -1,7 +1,7 @@
-//! Node-API C ABI + runtime symbol table (napi-sys `dyn-symbols` model).
+//! Node-API C ABI 与运行时符号表（napi-sys 的 `dyn-symbols` 模型）。
 //!
-//! Compile-time: no link against node.exe.
-//! Load-time: resolve `napi_*` from the host process via libloading.
+//! 编译期：不与 node.exe 链接。
+//! 加载期：通过 libloading 从宿主进程解析 `napi_*`。
 
 #![allow(non_camel_case_types, non_upper_case_globals, dead_code, static_mut_refs)]
 #![allow(clippy::missing_safety_doc, clippy::too_many_arguments)]
@@ -112,7 +112,7 @@ type FnWrap = unsafe extern "C" fn(napi_env, napi_value, *mut c_void, napi_final
 type FnUnwrap = unsafe extern "C" fn(napi_env, napi_value, *mut *mut c_void) -> napi_status;
 type FnGetNewTarget = unsafe extern "C" fn(napi_env, napi_callback_info, *mut napi_value) -> napi_status;
 
-// Typed stubs matching each function signature.
+// 与各函数签名对应的类型化占位实现。
 unsafe extern "C" fn stub_get_cb_info(
     _: napi_env,
     _: napi_callback_info,
@@ -508,7 +508,7 @@ unsafe fn fill_table(host: &Library) {
     load_one!(napi_get_new_target, b"napi_get_new_target\0", FnGetNewTarget);
 }
 
-/// Resolve N-API symbols from the host. Idempotent; call from module init.
+/// 从宿主解析 N-API 符号。幂等；在模块初始化时调用。
 pub fn setup() {
     let _ = HOST.get_or_init(|| {
         let host = find_host().unwrap_or_else(|err| {
