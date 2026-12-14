@@ -43,6 +43,7 @@ import {
     type NativeAuditFilter,
 } from './native.js';
 import { inspectWasmPackage, runWasmSmoke } from './wasm-smoke.js';
+import { checkWideEcho } from './native-contract.js';
 import { runWasmPack, stageWasmPackage, wasmBuildRequest, type WasmBuildOptions } from './wasm-stage.js';
 import { localesRoot, packageVersion, SCAFFOLD_TEMPLATES, type ScaffoldTemplate, templateRoot } from './paths.js';
 
@@ -447,6 +448,7 @@ type SmokeAddon = {
     capabilities(): Record<string, unknown>;
     probe?: () => { ok?: boolean };
     auditQuery?: (filter?: { capability?: string; limit?: bigint }) => string;
+    wideEcho?: (sample: Record<string, unknown>) => Record<string, unknown>;
 };
 
 async function cmdNativeSmoke(options: ParsedOptions, ctx: CommandContext): Promise<number> {
@@ -526,6 +528,7 @@ async function cmdNativeSmoke(options: ParsedOptions, ctx: CommandContext): Prom
             auditEntries = entries.length;
             auditState = `${auditEntries} entries`;
         }
+        const contract = checkWideEcho(addon, key);
         const summary = {
             addon: addonPath,
             version,
@@ -533,6 +536,7 @@ async function cmdNativeSmoke(options: ParsedOptions, ctx: CommandContext): Prom
             arch: capabilities.arch ?? expectedArch,
             probe: probeState,
             audit: auditState,
+            contract,
         };
         ctx.emitResult(
             summary,
