@@ -10,8 +10,10 @@
 use std::collections::HashMap;
 
 use js_sys::{Array, BigInt, Object, Reflect, Uint8Array};
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::JsCast;
 
+/// 宿主 JS 值；宏生成的实现直接使用这个类型。
+pub use wasm_bindgen::JsValue;
 pub use wae_macros::wasm_object;
 
 /// 转换失败：说明期望什么、实际是什么。
