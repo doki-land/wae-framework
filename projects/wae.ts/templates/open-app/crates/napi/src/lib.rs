@@ -1,15 +1,15 @@
-//! Platform-neutral N-API surface for {{nameTitle}}.
+//! {{nameTitle}} 的平台中立 N-API 接口。
 //!
-//! Every export is typed: `#[function]` converts parameters through `FromJs` and
-//! returns through `ToJs`, and `#[object]` defines the JS boundary shape of the
-//! option structs. `wae build` renders one `src/native.ts` from the addon's
-//! `__waeTypes` metadata, so this file carries no hand-written field extraction
-//! and no JSON bridge.
+//! 每个导出都是强类型的：`#[function]` 通过 `FromJs` 转换参数，并
+//! 通过 `ToJs` 返回；`#[object]` 定义选项结构体的 JS 边界形态。
+//! `wae build` 会依据 addon 的 `__waeTypes` 元数据
+//! 渲染出单个 `src/native.ts`，因此本文件不含
+//! 手写的字段提取，也没有 JSON 桥。
 //!
-//! The crate contains no platform `cfg` branches and no platform string
-//! literals; missing host capabilities arrive as structured upstream errors.
-//! Audit is wrapped at every capability boundary through the shared
-//! `wae.audit/v0` facility.
+//! 本 crate 不含任何平台 `cfg` 分支，也不含平台字符串
+//! 字面量；缺失的宿主能力会以结构化的上游错误形式抵达。
+//! 审计在每个能力边界处通过共享的
+//! `wae.audit/v0` 设施包装。
 
 #![deny(missing_docs)]
 
@@ -32,18 +32,18 @@ mod ipc;
 use audit::Summary;
 use wae::audit::Mode;
 
-/// Window title used when the caller does not pass one.
+/// 调用方未传入时使用的窗口标题。
 const APP_TITLE: &str = "{{nameTitle}}";
 
-/// Environment variable that pins the GUI content directory.
+/// 用于固定 GUI 内容目录的环境变量。
 const GUI_DIR_ENV: &str = "{{nameUpperSnake}}_GUI";
 
 thread_local! {
-    /// The single window this process owns, if any.
+    /// 本进程拥有的唯一窗口（如果有）。
     static GUI: RefCell<Option<wae::webview::WebViewHost>> = const { RefCell::new(None) };
 }
 
-/// Options for directory inspection.
+/// 目录检查的选项。
 #[object]
 #[derive(Debug, Clone, Default)]
 struct InspectRequest {
@@ -51,7 +51,7 @@ struct InspectRequest {
     limit: Option<u64>,
 }
 
-/// Options shared by install planning and application.
+/// 安装规划与应用共用的选项。
 #[object]
 #[derive(Debug, Clone, Default)]
 struct InstallRequest {
@@ -59,14 +59,14 @@ struct InstallRequest {
     reset_config: Option<bool>,
 }
 
-/// Options for uninstall planning and application.
+/// 卸载规划与应用共用的选项。
 #[object]
 #[derive(Debug, Clone, Default)]
 struct UninstallRequest {
     keep_config: Option<bool>,
 }
 
-/// Options for opening the GUI.
+/// 打开 GUI 的选项。
 #[object]
 #[derive(Debug, Clone, Default)]
 struct GuiRequest {
@@ -74,7 +74,7 @@ struct GuiRequest {
     title: Option<String>,
 }
 
-/// Caller identity used by the shared audit facility.
+/// 共享审计设施使用的调用方身份。
 #[object]
 #[derive(Debug, Clone, Default)]
 struct ActorRequest {
@@ -85,7 +85,7 @@ struct ActorRequest {
     host: Option<String>,
 }
 
-/// Audit query filter.
+/// 审计查询过滤器。
 #[object]
 #[derive(Debug, Clone, Default)]
 struct AuditRequest {
@@ -97,26 +97,26 @@ struct AuditRequest {
     limit: Option<u64>,
 }
 
-/// Result of a completed mutating capability.
+/// 已完成的变更类能力的结果。
 #[object]
 #[derive(Debug, Clone)]
 struct OkResult {
     ok: bool,
 }
 
-/// Result of opening the GUI window.
+/// 打开 GUI 窗口的结果。
 #[object]
 #[derive(Debug, Clone)]
 struct OpenedWindow {
     backend: String,
 }
 
-/// Capability report with the upstream facade row the domain cannot know about.
+/// 能力报告，包含领域无法知晓的上游 facade 行。
 ///
-/// The `wae` facade only compiles on targets that carry a WebView backend, so
-/// `gui` exists wherever this crate builds. Missing runtime libraries still
-/// surface from `gui-open` as `dependency_blocked`, because the Linux backend
-/// resolves GTK at runtime rather than at build time.
+/// `wae` facade 只在带 WebView 后端的目标上编译，因此
+/// `gui` 在本 crate 可构建的地方都存在。缺失的运行时库仍会从
+/// `gui-open` 以 `dependency_blocked` 的形式出现，因为 Linux 后端
+/// 在运行时而非构建时解析 GTK。
 pub(crate) fn capability_report() -> Capabilities {
     let mut report = core_capabilities();
     report.items.push(Capability::available(capability_ids::GUI));
@@ -125,15 +125,15 @@ pub(crate) fn capability_report() -> Capabilities {
     report
 }
 
-/// Map a domain error onto the N-API error contract.
+/// 将领域错误映射到 N-API 错误契约。
 ///
-/// The JS side reads `error.code` and `error.detail`, so the payload crosses the
-/// boundary as structured fields instead of a JSON string prefix.
+/// JS 侧读取 `error.code` 与 `error.detail`，因此载荷以
+/// 结构化字段的形式跨过边界，而不是 JSON 字符串前缀。
 pub(crate) fn core_error(error: CoreError) -> wae::Error {
     let payload = error.payload();
     let detail = serde_json::to_value(&payload).ok();
-    // Capability errors are refusals, so the audit record uses `rejected` with the
-    // capability state code instead of a generic execution failure.
+    // 能力错误属于拒绝，因此审计记录使用 `rejected` 加
+    // 能力状态代码，而不是通用的执行失败。
     let mapped = if matches!(&error, CoreError::Capability { .. }) {
         wae::Error::new(payload.message.clone()).refused(payload.code.clone())
     }
@@ -146,7 +146,7 @@ pub(crate) fn core_error(error: CoreError) -> wae::Error {
     }
 }
 
-/// Upstream host failure codes that mean a required GUI dependency is missing.
+/// 表示缺少必需 GUI 依赖的上游宿主失败代码。
 const GUI_DEPENDENCY_CODES: &[&str] = &["webview2_runtime_missing", "webkit_dependency_missing", "webkit_symbol_missing", "gtk_init_failed"];
 
 fn webview_error(error: WebViewError) -> CoreError {
@@ -190,13 +190,13 @@ fn actor_kind(value: Option<&str>) -> wae::audit::ActorKind {
     }
 }
 
-/// Native addon version.
+/// 原生 addon 版本。
 #[function]
 fn version() -> Result<String> {
     Ok(env!("CARGO_PKG_VERSION").to_string())
 }
 
-/// Capability report, including rows owned by the upstream facade.
+/// 能力报告，包含上游 facade 拥有的行。
 #[function]
 fn capabilities() -> Result<Json<Capabilities>> {
     audit::run(capability_ids::CAPABILITIES, Mode::DryRun, Value::Null, || {
@@ -208,7 +208,7 @@ fn capabilities() -> Result<Json<Capabilities>> {
     .map_err(core_error)
 }
 
-/// Inspect a directory tree.
+/// 检查目录树。
 #[function(js_name = "inspect")]
 fn inspect_tree(request: Option<InspectRequest>) -> Result<Json<InspectionReport>> {
     let request = request.unwrap_or_default();
@@ -223,7 +223,7 @@ fn inspect_tree(request: Option<InspectRequest>) -> Result<Json<InspectionReport
     .map_err(core_error)
 }
 
-/// Plan an install or upgrade without touching host state.
+/// 在不改动宿主状态的前提下规划安装或升级。
 #[function(js_name = "installPlan")]
 fn install_plan(request: Option<InstallRequest>) -> Result<Json<InstallPlan>> {
     let options = install_options(request);
@@ -237,7 +237,7 @@ fn install_plan(request: Option<InstallRequest>) -> Result<Json<InstallPlan>> {
     .map_err(core_error)
 }
 
-/// Apply an install or upgrade.
+/// 应用安装或升级。
 #[function(js_name = "installApply")]
 fn install_apply(request: Option<InstallRequest>) -> Result<OkResult> {
     let options = install_options(request);
@@ -250,7 +250,7 @@ fn install_apply(request: Option<InstallRequest>) -> Result<OkResult> {
     .map_err(core_error)
 }
 
-/// Plan an uninstall without touching host state.
+/// 在不改动宿主状态的前提下规划卸载。
 #[function(js_name = "uninstallPlan")]
 fn uninstall_plan(request: Option<UninstallRequest>) -> Result<Json<UninstallPlan>> {
     let options = uninstall_options(request);
@@ -264,7 +264,7 @@ fn uninstall_plan(request: Option<UninstallRequest>) -> Result<Json<UninstallPla
     .map_err(core_error)
 }
 
-/// Apply an uninstall.
+/// 应用卸载。
 #[function(js_name = "uninstallApply")]
 fn uninstall_apply(request: Option<UninstallRequest>) -> Result<OkResult> {
     let options = uninstall_options(request);
@@ -277,7 +277,7 @@ fn uninstall_apply(request: Option<UninstallRequest>) -> Result<OkResult> {
     .map_err(core_error)
 }
 
-/// Open the GUI window.
+/// 打开 GUI 窗口。
 #[function(js_name = "openGui")]
 fn open_gui(request: Option<GuiRequest>) -> Result<OpenedWindow> {
     let request = request.unwrap_or_default();
@@ -297,7 +297,7 @@ fn open_gui(request: Option<GuiRequest>) -> Result<OpenedWindow> {
     .map_err(core_error)
 }
 
-/// Pump one GUI event batch.
+/// 泵送一批 GUI 事件。
 #[function(js_name = "pumpEvents")]
 fn pump_events() -> Result<bool> {
     audit::run(capability_ids::GUI_PUMP, Mode::Execute, Value::Null, || {
@@ -307,7 +307,7 @@ fn pump_events() -> Result<bool> {
     .map_err(core_error)
 }
 
-/// Request GUI close.
+/// 请求关闭 GUI。
 #[function(js_name = "closeGui")]
 fn close_gui() -> Result<bool> {
     audit::run(capability_ids::GUI_CLOSE, Mode::Execute, Value::Null, || {
@@ -328,7 +328,7 @@ fn close_gui() -> Result<bool> {
     .map_err(core_error)
 }
 
-/// Whether the GUI window is still open.
+/// GUI 窗口是否仍处于打开状态。
 #[function(js_name = "isGuiOpen")]
 fn is_gui_open() -> Result<bool> {
     audit::run(capability_ids::GUI_STATUS, Mode::DryRun, Value::Null, || {
@@ -338,7 +338,7 @@ fn is_gui_open() -> Result<bool> {
     .map_err(core_error)
 }
 
-/// Configure the shared audit facility for this process.
+/// 为本进程配置共享审计设施。
 #[function(js_name = "configureAudit")]
 fn configure_audit(request: Option<ActorRequest>) -> Result<OkResult> {
     let request = request.unwrap_or_default();
@@ -354,7 +354,7 @@ fn configure_audit(request: Option<ActorRequest>) -> Result<OkResult> {
     Ok(OkResult { ok: true })
 }
 
-/// Read audit entries for the current actor as a JSON array.
+/// 以 JSON 数组形式读取当前 actor 的审计条目。
 #[function(js_name = "auditQuery")]
 fn audit_query(request: Option<AuditRequest>) -> Result<String> {
     let request = request.unwrap_or_default();

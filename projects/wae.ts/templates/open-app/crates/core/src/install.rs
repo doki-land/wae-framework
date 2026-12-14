@@ -1,10 +1,10 @@
-//! Host installation planning.
+//! 宿主安装规划。
 //!
-//! `install` means install-or-upgrade and is idempotent. This skeleton plans
-//! per-user config and shortcut targets using platform standard locations and
-//! returns a structured `not_implemented` refusal for the actual writes. The
-//! application implements those writes in its own domain, without silent
-//! elevation and without enabling auto-start.
+//! `install` 指安装或升级，并且是幂等的。本骨架使用平台标准
+//! 位置规划按用户的配置与快捷方式目标，并对实际的写入返回
+//! 结构化的 `not_implemented` 拒绝。应用在自己的领域内实现
+//! 这些写入，不进行静默提权，也不启用
+//! 开机自启。
 
 use std::{
     fs,
@@ -19,118 +19,118 @@ use crate::{
     platform::Platform,
 };
 
-/// Stable application id written into audit records.
+/// 写入审计记录的稳定应用 id。
 pub const APP_ID: &str = "{{name}}";
-/// Human display title used for shortcut names.
+/// 用于快捷方式名称的人类可读展示标题。
 pub const APP_TITLE: &str = "{{nameTitle}}";
 
-/// Options for install-or-upgrade planning.
+/// 安装或升级规划的选项。
 #[derive(Debug, Clone, Default)]
 pub struct InstallOptions {
-    /// Skip shortcut creation.
+    /// 跳过创建快捷方式。
     pub no_shortcut: bool,
-    /// Overwrite an existing configuration with defaults.
+    /// 用默认值覆盖已有配置。
     pub reset_config: bool,
 }
 
-/// Options for uninstall planning.
+/// 卸载规划的选项。
 #[derive(Debug, Clone, Default)]
 pub struct UninstallOptions {
-    /// Keep the user configuration file.
+    /// 保留用户配置文件。
     pub keep_config: bool,
 }
 
-/// One planned host action.
+/// 一个规划好的宿主操作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionKind {
-    /// Create the configuration file.
+    /// 创建配置文件。
     WriteConfig,
-    /// Leave an existing configuration untouched.
+    /// 保持已有配置不变。
     ReuseConfig,
-    /// Overwrite the configuration with defaults.
+    /// 用默认值覆盖配置。
     ResetConfig,
-    /// Create a per-user shortcut.
+    /// 创建按用户的快捷方式。
     CreateShortcut,
-    /// Write the install marker used for upgrade detection.
+    /// 写入用于检测升级的安装标记。
     WriteMarker,
-    /// Remove a per-user shortcut.
+    /// 移除按用户的快捷方式。
     RemoveShortcut,
-    /// Remove the configuration file.
+    /// 移除配置文件。
     RemoveConfig,
-    /// Keep the configuration file.
+    /// 保留配置文件。
     KeepConfig,
-    /// Remove the install marker.
+    /// 移除安装标记。
     RemoveMarker,
 }
 
-/// One planned action and its target.
+/// 一个规划好的操作及其目标。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlannedAction {
-    /// Action kind.
+    /// 操作类型。
     pub kind: ActionKind,
-    /// Absolute target path.
+    /// 绝对目标路径。
     pub target: String,
-    /// Human-readable detail.
+    /// 人类可读的详情。
     pub detail: String,
 }
 
-/// Install-or-upgrade plan.
+/// 安装或升级计划。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallPlan {
-    /// Application id.
+    /// 应用 id。
     pub app: String,
-    /// Application version.
+    /// 应用版本。
     pub version: String,
-    /// Runtime platform identity.
+    /// 运行时平台标识。
     pub platform: String,
-    /// Per-user configuration directory.
+    /// 按用户的配置目录。
     pub config_dir: String,
-    /// Configuration file.
+    /// 配置文件。
     pub config_path: String,
-    /// Install marker used for upgrade detection.
+    /// 用于检测升级的安装标记。
     pub marker_path: String,
-    /// Shortcut target even when `--no-shortcut` suppresses the action.
+    /// 快捷方式目标，即使 `--no-shortcut` 抑制了该操作。
     pub shortcut_path: Option<String>,
-    /// Whether config or marker already exists.
+    /// 配置或标记是否已存在。
     pub installed: bool,
-    /// Previously recorded version, when readable.
+    /// 先前记录的版本（若可读取）。
     pub installed_version: Option<String>,
-    /// Whether this is an upgrade rather than a first install.
+    /// 是否为升级而非首次安装。
     pub upgrade: bool,
-    /// Always `false`: per-user paths never require elevation.
+    /// 恒为 `false`：按用户的路径永不需要提权。
     pub requires_elevation: bool,
-    /// Always `false`: installation never enables auto-start.
+    /// 恒为 `false`：安装永不启用开机自启。
     pub auto_start: bool,
-    /// Planned actions.
+    /// 规划好的操作。
     pub actions: Vec<PlannedAction>,
 }
 
-/// Uninstall plan.
+/// 卸载计划。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UninstallPlan {
-    /// Application id.
+    /// 应用 id。
     pub app: String,
-    /// Application version.
+    /// 应用版本。
     pub version: String,
-    /// Runtime platform identity.
+    /// 运行时平台标识。
     pub platform: String,
-    /// Configuration file.
+    /// 配置文件。
     pub config_path: String,
-    /// Shortcut target even when it does not exist.
+    /// 快捷方式目标，即使它不存在。
     pub shortcut_path: Option<String>,
-    /// Install marker used for upgrade detection.
+    /// 用于检测升级的安装标记。
     pub marker_path: String,
-    /// Whether the configuration file exists.
+    /// 配置文件是否存在。
     pub config_exists: bool,
-    /// Whether the shortcut exists.
+    /// 快捷方式是否存在。
     pub shortcut_exists: bool,
-    /// Always `false`: per-user paths never require elevation.
+    /// 恒为 `false`：按用户的路径永不需要提权。
     pub requires_elevation: bool,
-    /// Planned actions.
+    /// 规划好的操作。
     pub actions: Vec<PlannedAction>,
 }
 
@@ -141,12 +141,12 @@ struct InstallPaths {
     shortcut_path: Option<PathBuf>,
 }
 
-/// Plan an install or upgrade using the current platform and environment.
+/// 使用当前平台与环境规划安装或升级。
 pub fn plan_install(options: &InstallOptions) -> Result<InstallPlan> {
     plan_install_with(Platform::current(), &|key| std::env::var(key).ok(), options)
 }
 
-/// Plan an install or upgrade with explicit platform and environment.
+/// 使用显式指定的平台与环境规划安装或升级。
 pub fn plan_install_with(platform: Platform, env: &impl Fn(&str) -> Option<String>, options: &InstallOptions) -> Result<InstallPlan> {
     let paths = resolve_paths(platform, env)?;
     let installed_version = read_marker(&paths.marker_path);
@@ -190,12 +190,12 @@ pub fn plan_install_with(platform: Platform, env: &impl Fn(&str) -> Option<Strin
     })
 }
 
-/// Plan an uninstall using the current platform and environment.
+/// 使用当前平台与环境规划卸载。
 pub fn plan_uninstall(options: &UninstallOptions) -> Result<UninstallPlan> {
     plan_uninstall_with(Platform::current(), &|key| std::env::var(key).ok(), options)
 }
 
-/// Plan an uninstall with explicit platform and environment.
+/// 使用显式指定的平台与环境规划卸载。
 pub fn plan_uninstall_with(platform: Platform, env: &impl Fn(&str) -> Option<String>, options: &UninstallOptions) -> Result<UninstallPlan> {
     let paths = resolve_paths(platform, env)?;
     let config_exists = paths.config_path.is_file();
@@ -232,11 +232,11 @@ pub fn plan_uninstall_with(platform: Platform, env: &impl Fn(&str) -> Option<Str
     })
 }
 
-/// Execute an install or upgrade.
+/// 执行安装或升级。
 ///
-/// The skeleton deliberately stops at the structured `not_implemented` state.
-/// The plan is real and audited, so the CLI can expose `--dry-run` today without
-/// pretending that host writes happened.
+/// 本骨架有意停在结构化的 `not_implemented` 状态。
+/// 计划是真实的并且被审计，因此 CLI 目前就能提供 `--dry-run`，
+/// 而不必假装宿主写入已经发生。
 pub fn apply_install(options: &InstallOptions) -> Result<()> {
     let plan = plan_install(options)?;
     Err(Error::capability(
@@ -246,7 +246,7 @@ pub fn apply_install(options: &InstallOptions) -> Result<()> {
     ))
 }
 
-/// Execute an uninstall.
+/// 执行卸载。
 pub fn apply_uninstall(options: &UninstallOptions) -> Result<()> {
     let plan = plan_uninstall(options)?;
     Err(Error::capability(
@@ -419,8 +419,8 @@ mod tests {
 
     #[test]
     fn execution_refuses_with_a_structured_not_implemented_state() {
-        // The public apply path uses process environment, so only assert the
-        // error shape through the planning helper that shares the same code.
+        // 公开的 apply 路径使用进程环境，所以只通过共享同一代码的
+        // 规划辅助函数来断言错误形态。
         let error = Error::capability(capability_ids::INSTALL_APPLY, CapabilityState::NotImplemented, "skeleton");
         assert_eq!(error.code(), "not_implemented");
         assert_eq!(capability_ids::INSTALL_APPLY, "install-apply");

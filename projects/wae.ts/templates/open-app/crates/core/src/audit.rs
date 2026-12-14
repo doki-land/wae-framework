@@ -1,8 +1,8 @@
-//! Domain-side reservation for the shared `wae.audit/v0` record.
+//! 领域侧为共享 `wae.audit/v0` 记录预留的字段。
 //!
-//! The schema, actor, host, session, timestamps, duration, and sanitisation are
-//! owned by `wae::audit`. This module reserves only the fields the domain must
-//! supply at a capability boundary. Do not grow a second audit schema here.
+//! schema、actor、host、session、时间戳、时长与脱敏由 `wae::audit` 拥有。
+//! 本模块只预留领域必须在能力边界处提供的字段。
+//! 不要在这里再长出第二套审计 schema。
 
 use serde::Serialize;
 
@@ -11,56 +11,56 @@ use crate::{
     install::{InstallPlan, UninstallPlan},
 };
 
-/// Capability ids shared by the domain, the N-API boundary, and skills.
+/// 由领域、N-API 边界与 skills 共享的能力 id。
 pub mod capability_ids {
-    /// Portable directory inspection.
+    /// 可移植的目录检查。
     pub const INSPECT: &str = "inspect";
-    /// Install-or-upgrade planning.
+    /// 安装或升级规划。
     pub const INSTALL_PLAN: &str = "install-plan";
-    /// Install-or-upgrade execution.
+    /// 安装或升级执行。
     pub const INSTALL_APPLY: &str = "install-apply";
-    /// Uninstall planning.
+    /// 卸载规划。
     pub const UNINSTALL_PLAN: &str = "uninstall-plan";
-    /// Uninstall execution.
+    /// 卸载执行。
     pub const UNINSTALL_APPLY: &str = "uninstall-apply";
-    /// Public install-or-upgrade capability reported to consumers.
+    /// 报告给消费方的公开安装或升级能力。
     pub const HOST_INSTALL: &str = "host-install";
-    /// Public uninstall capability reported to consumers.
+    /// 报告给消费方的公开卸载能力。
     pub const HOST_UNINSTALL: &str = "host-uninstall";
-    /// GUI host capability.
+    /// GUI 宿主能力。
     pub const GUI: &str = "gui";
-    /// GUI window open.
+    /// 打开 GUI 窗口。
     pub const GUI_OPEN: &str = "gui-open";
-    /// GUI event pump.
+    /// GUI 事件泵。
     pub const GUI_PUMP: &str = "gui-pump";
-    /// GUI window close.
+    /// 关闭 GUI 窗口。
     pub const GUI_CLOSE: &str = "gui-close";
-    /// GUI status probe.
+    /// GUI 状态探测。
     pub const GUI_STATUS: &str = "gui-status";
-    /// Capability report.
+    /// 能力报告。
     pub const CAPABILITIES: &str = "capabilities";
-    /// Version report.
+    /// 版本报告。
     pub const VERSION: &str = "version";
-    /// Audit query.
+    /// 审计查询。
     pub const AUDIT_QUERY: &str = "audit-query";
-    /// Audit configuration.
+    /// 审计配置。
     pub const AUDIT_CONFIGURE: &str = "audit-configure";
 }
 
-/// Fields the domain contributes to one audit record.
+/// 领域为一条审计记录贡献的字段。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuditFields {
-    /// Capability id.
+    /// 能力 id。
     pub capability: String,
-    /// Number of affected targets.
+    /// 受影响目标的数量。
     pub target_count: u64,
-    /// Human-readable target summary.
+    /// 人类可读的目标摘要。
     pub target_summary: String,
 }
 
 impl AuditFields {
-    /// Fields for a completed inspection.
+    /// 已完成检查对应的字段。
     pub fn for_report(report: &InspectionReport) -> Self {
         Self {
             capability: capability_ids::INSPECT.to_string(),
@@ -69,7 +69,7 @@ impl AuditFields {
         }
     }
 
-    /// Fields for an install plan.
+    /// 安装计划对应的字段。
     pub fn for_install_plan(plan: &InstallPlan) -> Self {
         Self {
             capability: capability_ids::INSTALL_PLAN.to_string(),
@@ -78,7 +78,7 @@ impl AuditFields {
         }
     }
 
-    /// Fields for an uninstall plan.
+    /// 卸载计划对应的字段。
     pub fn for_uninstall_plan(plan: &UninstallPlan) -> Self {
         Self {
             capability: capability_ids::UNINSTALL_PLAN.to_string(),

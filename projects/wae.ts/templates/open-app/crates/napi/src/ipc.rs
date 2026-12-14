@@ -1,8 +1,8 @@
-//! GUI IPC bridge for the window host.
+//! 面向窗口宿主的 GUI IPC 桥。
 //!
-//! The page talks JSON; every request maps onto a domain capability and keeps the
-//! same audit attribution as the N-API exports. Replies are `{ ok, data }` or
-//! `{ ok: false, error }`, so the page never parses prose.
+//! 页面使用 JSON 通信；每个请求都映射到一个领域能力，并与
+//! N-API 导出保持相同的审计归属。回复是 `{ ok, data }` 或
+//! `{ ok: false, error }`，因此页面永远不需要解析散文文本。
 
 use serde_json::{Value, json};
 use wae::{
@@ -16,7 +16,7 @@ use {{nameSnake}}_core::{
 use crate::{audit, capability_report};
 use audit::Summary;
 
-/// Handler for one window's IPC channel.
+/// 一个窗口的 IPC 通道处理器。
 pub(crate) struct HostIpc;
 
 impl IpcHandler for HostIpc {

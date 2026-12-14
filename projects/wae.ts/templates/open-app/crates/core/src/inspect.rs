@@ -1,8 +1,8 @@
-//! Portable domain operation used by the CLI, GUI, and skills.
+//! 供 CLI、GUI 与 skills 使用的可移植领域操作。
 //!
-//! `inspect` walks a directory tree without platform branches. It is a real
-//! domain operation so the generated application is runnable before the product
-//! replaces it with domain-specific capabilities.
+//! `inspect` 遍历目录树，不带平台分支。它是一个真实的
+//! 领域操作，因此生成的应用在产品用领域特定能力
+//! 替换它之前就可以运行。
 
 use std::{
     fs,
@@ -17,51 +17,51 @@ use crate::{
     platform::platform_name,
 };
 
-/// Options for one inspection.
+/// 一次检查的选项。
 #[derive(Debug, Clone, Default)]
 pub struct InspectionOptions {
-    /// Root directory. Defaults to the current directory.
+    /// 根目录。默认为当前目录。
     pub root: Option<String>,
-    /// Maximum reported entries. Defaults to 100.
+    /// 报告条目的上限。默认为 100。
     pub limit: Option<usize>,
 }
 
-/// One filesystem entry.
+/// 一个文件系统条目。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InspectionEntry {
-    /// Absolute or root-relative display path.
+    /// 绝对路径或相对于根的展示路径。
     pub path: String,
-    /// Entry size in bytes.
+    /// 条目大小（字节）。
     pub bytes: u64,
-    /// `file`, `dir`, or `symlink`.
+    /// `file`、`dir` 或 `symlink`。
     pub kind: String,
 }
 
-/// Inspection result.
+/// 检查结果。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InspectionReport {
-    /// Inspected root.
+    /// 被检查的根。
     pub root: String,
-    /// Runtime platform identity for diagnostics.
+    /// 用于诊断的运行时平台标识。
     pub platform: String,
-    /// Sum of entry sizes.
+    /// 条目大小之和。
     pub total_bytes: u64,
-    /// Number of entries encountered before truncation.
+    /// 截断前遇到的条目数。
     pub entry_count: u64,
-    /// Whether reporting stopped at the limit.
+    /// 是否在达到上限时停止报告。
     pub truncated: bool,
-    /// Largest entries first.
+    /// 最大的条目在前。
     pub entries: Vec<InspectionEntry>,
-    /// Scan timestamp.
+    /// 扫描时间戳。
     pub inspected_at_unix_ms: u64,
 }
 
 const DEFAULT_LIMIT: usize = 100;
 const DEFAULT_DEPTH: usize = 8;
 
-/// Inspect a directory tree.
+/// 检查目录树。
 pub fn inspect(options: InspectionOptions) -> Result<InspectionReport> {
     let root = match options.root {
         Some(root) if !root.trim().is_empty() => PathBuf::from(root),

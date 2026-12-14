@@ -1,9 +1,9 @@
-//! {{nameTitle}} domain core.
+//! {{nameTitle}} 领域核心。
 //!
-//! This crate owns portable domain semantics and the three capability states
-//! (`unsupported_platform`, `not_implemented`, `dependency_blocked`). Platform
-//! identity is reported for diagnostics only. The N-API crate must not branch on
-//! the target platform or hard-code platform messages.
+//! 本 crate 拥有可移植的领域语义与三种能力状态
+//! （`unsupported_platform`、`not_implemented`、`dependency_blocked`）。平台
+//! 标识仅用于诊断。N-API crate 不得按目标平台
+//! 分支，也不得硬编码平台消息。
 
 #![deny(missing_docs)]
 

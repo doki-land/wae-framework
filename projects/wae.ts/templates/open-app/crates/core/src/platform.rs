@@ -1,28 +1,28 @@
-//! Platform identity and the domain capability report.
+//! 平台标识与领域能力报告。
 //!
-//! Platform identity exists for diagnostics only. Capability availability must
-//! come from a domain backend or the upstream `wae` facade, never from an OS
-//! comparison in application code.
+//! 平台标识仅用于诊断。能力可用性必须
+//! 来自领域后端或上游 `wae` facade，绝不能来自应用代码中的
+//! 操作系统比较。
 
 use serde::Serialize;
 
 use crate::{audit::capability_ids, error::CapabilityState};
 
-/// Runtime platform identity.
+/// 运行时平台标识。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
-    /// Windows.
+    /// Windows 平台。
     Windows,
-    /// macOS.
+    /// macOS 平台。
     Macos,
-    /// Linux.
+    /// Linux 平台。
     Linux,
-    /// Any other target.
+    /// 任何其他目标。
     Other,
 }
 
 impl Platform {
-    /// Detect the current target. Diagnostics only.
+    /// 检测当前目标。仅用于诊断。
     pub const fn current() -> Self {
         if cfg!(target_os = "windows") {
             Self::Windows
@@ -38,7 +38,7 @@ impl Platform {
         }
     }
 
-    /// Stable display name.
+    /// 稳定的展示名称。
     pub const fn name(self) -> &'static str {
         match self {
             Self::Windows => "windows",
@@ -49,73 +49,73 @@ impl Platform {
     }
 }
 
-/// Current platform display name.
+/// 当前平台的展示名称。
 pub fn platform_name() -> &'static str {
     Platform::current().name()
 }
 
-/// Current CPU architecture.
+/// 当前 CPU 架构。
 pub fn platform_arch() -> &'static str {
     std::env::consts::ARCH
 }
 
-/// One capability and its availability.
+/// 一项能力及其可用性。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capability {
-    /// Stable capability id.
+    /// 稳定的能力 id。
     pub id: String,
-    /// `null` means available.
+    /// `null` 表示可用。
     pub state: Option<CapabilityState>,
-    /// Optional explanation.
+    /// 可选的说明。
     pub detail: Option<String>,
 }
 
 impl Capability {
-    /// An available capability.
+    /// 一项可用的能力。
     pub fn available(id: &str) -> Self {
         Self { id: id.to_string(), state: None, detail: None }
     }
 
-    /// An unavailable capability.
+    /// 一项不可用的能力。
     pub fn unavailable(id: &str, state: CapabilityState, detail: impl Into<String>) -> Self {
         Self { id: id.to_string(), state: Some(state), detail: Some(detail.into()) }
     }
 
-    /// Whether the capability can be called.
+    /// 该能力是否可以被调用。
     pub const fn is_available(&self) -> bool {
         self.state.is_none()
     }
 }
 
-/// Domain capability report.
+/// 领域能力报告。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
-    /// Runtime platform identity.
+    /// 运行时平台标识。
     pub platform: String,
-    /// Runtime CPU architecture.
+    /// 运行时 CPU 架构。
     pub arch: String,
-    /// Domain capabilities. The N-API boundary overlays capabilities owned by
-    /// the upstream `wae` facade, such as `gui`.
+    /// 领域能力。N-API 边界会叠加由
+    /// 上游 `wae` facade 拥有的能力，例如 `gui`。
     pub items: Vec<Capability>,
-    /// Boundary notes that are not capabilities.
+    /// 不属于能力的边界备注。
     pub notes: Vec<String>,
 }
 
 impl Capabilities {
-    /// Look up one capability by id.
+    /// 按 id 查找一项能力。
     pub fn get(&self, id: &str) -> Option<&Capability> {
         self.items.iter().find(|item| item.id == id)
     }
 
-    /// Whether one capability is available.
+    /// 某项能力是否可用。
     pub fn is_available(&self, id: &str) -> bool {
         self.get(id).is_some_and(Capability::is_available)
     }
 }
 
-/// Report the domain capabilities of this skeleton.
+/// 报告本骨架的领域能力。
 pub fn capabilities() -> Capabilities {
     Capabilities {
         platform: platform_name().to_string(),

@@ -1,9 +1,9 @@
-//! Audit trail at the N-API capability boundary.
+//! N-API 能力边界处的审计轨迹。
 //!
-//! Every exported capability is recorded through [`run`], so the CLI and the GUI
-//! cannot bypass attribution. The schema, sanitising, rotation, and query
-//! implementation come from the shared `wae-audit` contract (`wae.audit/v0`).
-//! This module supplies only the application name, version, and domain summary.
+//! 每个导出的能力都会通过 [`run`] 记录，因此 CLI 与 GUI
+//! 无法绕过归属。schema、脱敏、轮转与查询的
+//! 实现来自共享的 `wae-audit` 契约（`wae.audit/v0`）。
+//! 本模块只提供应用名、版本与领域摘要。
 
 use std::sync::{Arc, PoisonError, RwLock};
 
@@ -11,12 +11,12 @@ use {{nameSnake}}_core::{Error as CoreError, Result as CoreResult};
 use serde_json::Value;
 use wae::audit::{Actor, Auditor, Entry, Mode, Outcome, Query};
 
-/// Application name written into every record.
+/// 写入每条记录的应用名。
 const APP: &str = "{{name}}";
 
 static AUDITOR: RwLock<Option<Arc<Auditor>>> = RwLock::new(None);
 
-/// Target count and human-readable summary attached to a record.
+/// 附加到记录上的目标数量与人类可读摘要。
 #[derive(Debug, Clone)]
 pub struct Summary {
     pub count: u64,
@@ -29,7 +29,7 @@ impl Summary {
     }
 }
 
-/// Process-wide auditor; built from environment defaults on first use.
+/// 进程级 auditor；首次使用时按环境默认值构建。
 fn auditor() -> Arc<Auditor> {
     if let Some(existing) = AUDITOR.read().unwrap_or_else(PoisonError::into_inner).as_ref() {
         return Arc::clone(existing);
@@ -39,7 +39,7 @@ fn auditor() -> Arc<Auditor> {
     Arc::clone(guard.get_or_insert(built))
 }
 
-/// Replace the process-wide auditor after an explicit actor/session override.
+/// 在显式覆盖 actor/session 之后替换进程级 auditor。
 pub fn configure(actor: Actor, session: Option<String>, host: Option<String>) {
     let mut builder = Auditor::builder(APP, env!("CARGO_PKG_VERSION")).actor(actor);
     if let Some(session) = session {
@@ -65,13 +65,13 @@ fn audit_configured(auditor: &Auditor) {
     let _ = run_with(auditor, "audit-configure", Mode::DryRun, params, || Ok(((), Summary::new(0, "audit configuration updated"))));
 }
 
-/// Record one capability call and return its result unchanged.
+/// 记录一次能力调用，并原样返回其结果。
 pub fn run<T>(capability: &str, mode: Mode, params: Value, body: impl FnOnce() -> CoreResult<(T, Summary)>) -> CoreResult<T> {
     let auditor = auditor();
     run_with(&auditor, capability, mode, params, body)
 }
 
-/// [`run`] against an explicit auditor, used by tests.
+/// 针对显式 auditor 的 [`run`]，供测试使用。
 pub fn run_with<T>(
     auditor: &Auditor,
     capability: &str,
@@ -100,7 +100,7 @@ pub fn run_with<T>(
     }
 }
 
-/// Query the shared history.
+/// 查询共享历史。
 pub fn query(filter: &Query) -> wae::audit::AuditResult<Vec<Entry>> {
     auditor().query(filter)
 }
