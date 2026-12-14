@@ -162,6 +162,59 @@ export type WaeInstallConfig = {
     shortcutDefault: boolean;
 };
 
+/** One payload file copied into the installer. */
+export type WaeInstallerPayload = {
+    /** Build artifact path, relative to the project root. */
+    source: string;
+    /** Install target directory key; defaults to `local-app-data`. */
+    target?: 'program-files' | 'local-app-data' | 'app-data' | 'desktop-folder' | 'start-menu-folder';
+    /** Installed file name; defaults to the source file name. */
+    fileName?: string;
+    /** Install subdirectory under the install root; for directory sources it is the destination prefix. */
+    directory?: string;
+};
+
+/** Add/Remove Programs extras. */
+export type WaeInstallerArp = {
+    helpLink?: string;
+    comment?: string;
+    contact?: string;
+    urlInfoAbout?: string;
+    urlUpdateInfo?: string;
+};
+
+/** Product metadata written into the installer. */
+export type WaeInstallerProduct = {
+    /** Display name. */
+    name: string;
+    /** Exact `X.Y.Z` version. */
+    version: string;
+    /** Vendor name. */
+    manufacturer: string;
+    /** `ProductLanguage` LCID; defaults to 1033. */
+    language?: number;
+    /** Upgrade identity GUID; keep stable across releases. */
+    upgradeCode: string;
+    /** `.ico` path relative to the project root. */
+    icon?: string;
+    /** Add/Remove Programs extras. */
+    arp?: WaeInstallerArp;
+};
+
+/** Installer packaging driven by `wae installer`. */
+export type WaeInstallerConfig = {
+    /** Product metadata. */
+    product: WaeInstallerProduct;
+    /** Files to install. */
+    payload: WaeInstallerPayload[];
+    /** Output path relative to the project root; defaults to `dist/installer/<name>-<version>.msi`. */
+    output?: string;
+    /** MSI scope; defaults to `per-user` (no elevation). */
+    scope?: 'per-user' | 'per-machine';
+    /** Remove older versions through the `Upgrade` table; defaults to true. */
+    majorUpgrade?: boolean;
+};
+
 export type WaeActorSource = 'flag' | 'env' | 'session' | 'host';
 
 export type WaeAuditConfig = {
@@ -177,6 +230,7 @@ export type WaeConfig = {
     release?: WaeReleaseConfig;
     ci?: WaeCiConfig;
     install?: WaeInstallConfig;
+    installer?: WaeInstallerConfig;
     audit?: WaeAuditConfig;
     window?: WaeWindowConfig;
 };
@@ -614,7 +668,7 @@ class StaticParser {
 /** Validate the parsed object against the `wae.config.ts` schema, rejecting unknown keys. */
 export function validateConfig(raw: unknown, file = WAE_CONFIG_FILE): WaeConfig {
     const root = expectObject(raw, file);
-    assertKeys(root, ['native', 'wasm', 'packages', 'build', 'skills', 'release', 'ci', 'install', 'audit', 'window'], file);
+    assertKeys(root, ['native', 'wasm', 'packages', 'build', 'skills', 'release', 'ci', 'install', 'installer', 'audit', 'window'], file);
 
     const config: WaeConfig = {};
     if (root.native !== undefined) config.native = validateNative(root.native, `${file}#native`);
@@ -625,6 +679,7 @@ export function validateConfig(raw: unknown, file = WAE_CONFIG_FILE): WaeConfig 
     if (root.release !== undefined) config.release = validateRelease(root.release, `${file}#release`);
     if (root.ci !== undefined) config.ci = validateCi(root.ci, `${file}#ci`);
     if (root.install !== undefined) config.install = validateInstall(root.install, `${file}#install`);
+    if (root.installer !== undefined) config.installer = validateInstaller(root.installer, `${file}#installer`);
     if (root.audit !== undefined) config.audit = validateAudit(root.audit, `${file}#audit`);
     if (root.window !== undefined) config.window = validateWindow(root.window, `${file}#window`);
 
@@ -901,6 +956,60 @@ function validateInstall(value: unknown, where: string): WaeInstallConfig {
     const obj = expectObject(value, where);
     assertKeys(obj, ['shortcutDefault'], where);
     return { shortcutDefault: expectBoolean(obj.shortcutDefault, `${where}.shortcutDefault`) };
+}
+
+/**
+ * Validate the `installer` block.
+ *
+ * `product.upgradeCode` is required and must stay stable: it is the identity
+ * used by the MSI `Upgrade` table to remove older versions before installing a
+ * newer one. `payload[].source` is resolved against the project root by the
+ * CLI, so configs stay machine-independent.
+ */
+function validateInstaller(value: unknown, where: string): WaeInstallerConfig {
+    const obj = expectObject(value, where);
+    assertKeys(obj, ['product', 'payload', 'output', 'scope', 'majorUpgrade'], where);
+
+    const productObj = expectObject(obj.product, `${where}.product`);
+    assertKeys(productObj, ['name', 'version', 'manufacturer', 'language', 'upgradeCode', 'icon', 'arp'], `${where}.product`);
+    const product: WaeInstallerProduct = {
+        name: expectString(productObj.name, `${where}.product.name`),
+        version: expectString(productObj.version, `${where}.product.version`),
+        manufacturer: expectString(productObj.manufacturer, `${where}.product.manufacturer`),
+        upgradeCode: expectString(productObj.upgradeCode, `${where}.product.upgradeCode`),
+    };
+    if (productObj.language !== undefined) product.language = expectNumber(productObj.language, `${where}.product.language`);
+    if (productObj.icon !== undefined) product.icon = expectString(productObj.icon, `${where}.product.icon`);
+    if (productObj.arp !== undefined) {
+        const arpObj = expectObject(productObj.arp, `${where}.product.arp`);
+        const keys = ['helpLink', 'comment', 'contact', 'urlInfoAbout', 'urlUpdateInfo'] as const;
+        assertKeys(arpObj, keys, `${where}.product.arp`);
+        const arp: WaeInstallerArp = {};
+        for (const key of keys) {
+            if (arpObj[key] !== undefined) arp[key] = expectString(arpObj[key], `${where}.product.arp.${key}`);
+        }
+        product.arp = arp;
+    }
+
+    if (!Array.isArray(obj.payload) || obj.payload.length === 0) {
+        invalid(`${where}.payload`, 'must be a non-empty array of `{ source }` entries');
+    }
+    const targets = ['program-files', 'local-app-data', 'app-data', 'desktop-folder', 'start-menu-folder'] as const;
+    const payload = obj.payload.map((entry, index) => {
+        const item = expectObject(entry, `${where}.payload[${index}]`);
+        assertKeys(item, ['source', 'target', 'fileName', 'directory'], `${where}.payload[${index}]`);
+        const file: WaeInstallerPayload = { source: expectString(item.source, `${where}.payload[${index}].source`) };
+        if (item.target !== undefined) file.target = expectEnum(item.target, targets, `${where}.payload[${index}].target`);
+        if (item.fileName !== undefined) file.fileName = expectString(item.fileName, `${where}.payload[${index}].fileName`);
+        if (item.directory !== undefined) file.directory = expectString(item.directory, `${where}.payload[${index}].directory`);
+        return file;
+    });
+
+    const installer: WaeInstallerConfig = { product, payload };
+    if (obj.output !== undefined) installer.output = expectString(obj.output, `${where}.output`);
+    if (obj.scope !== undefined) installer.scope = expectEnum(obj.scope, ['per-user', 'per-machine'] as const, `${where}.scope`);
+    if (obj.majorUpgrade !== undefined) installer.majorUpgrade = expectBoolean(obj.majorUpgrade, `${where}.majorUpgrade`);
+    return installer;
 }
 
 /**
