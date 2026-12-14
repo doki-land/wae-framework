@@ -28,6 +28,9 @@ pub const napi_function: i32 = 7;
 pub const napi_external: i32 = 8;
 pub const napi_bigint: i32 = 9;
 
+/// `napi_typedarray_type`：`Uint8Array` 的取值。
+pub const napi_uint8_array: i32 = 1;
+
 pub type napi_callback = Option<unsafe extern "C" fn(env: napi_env, info: napi_callback_info) -> napi_value>;
 
 type FnGetCbInfo =
@@ -43,6 +46,15 @@ type FnGetDouble = unsafe extern "C" fn(napi_env, napi_value, *mut f64) -> napi_
 type FnGetI64 = unsafe extern "C" fn(napi_env, napi_value, *mut i64) -> napi_status;
 type FnCreateDouble = unsafe extern "C" fn(napi_env, f64, *mut napi_value) -> napi_status;
 type FnCreateI64 = unsafe extern "C" fn(napi_env, i64, *mut napi_value) -> napi_status;
+type FnCreateBigintI64 = unsafe extern "C" fn(napi_env, i64, *mut napi_value) -> napi_status;
+type FnCreateBigintU64 = unsafe extern "C" fn(napi_env, u64, *mut napi_value) -> napi_status;
+type FnGetBigintI64 = unsafe extern "C" fn(napi_env, napi_value, *mut i64, *mut bool) -> napi_status;
+type FnGetBigintU64 = unsafe extern "C" fn(napi_env, napi_value, *mut u64, *mut bool) -> napi_status;
+type FnIsTypedarray = unsafe extern "C" fn(napi_env, napi_value, *mut bool) -> napi_status;
+type FnGetTypedarrayInfo =
+    unsafe extern "C" fn(napi_env, napi_value, *mut i32, *mut usize, *mut *mut c_void, *mut napi_value, *mut usize) -> napi_status;
+type FnCreateArraybuffer = unsafe extern "C" fn(napi_env, usize, *mut *mut c_void, *mut napi_value) -> napi_status;
+type FnCreateTypedarray = unsafe extern "C" fn(napi_env, i32, usize, napi_value, usize, *mut napi_value) -> napi_status;
 type FnGetBoolean = unsafe extern "C" fn(napi_env, bool, *mut napi_value) -> napi_status;
 type FnCreateObject = unsafe extern "C" fn(napi_env, *mut napi_value) -> napi_status;
 type FnCreateArray = unsafe extern "C" fn(napi_env, usize, *mut napi_value) -> napi_status;
@@ -275,6 +287,46 @@ unsafe extern "C" fn stub_get_new_target(_: napi_env, _: napi_callback_info, _: 
     eprintln!("Node-API symbol napi_get_new_target has not been loaded");
     1
 }
+unsafe extern "C" fn stub_create_bigint_i64(_: napi_env, _: i64, _: *mut napi_value) -> napi_status {
+    eprintln!("Node-API symbol napi_create_bigint_int64 has not been loaded");
+    1
+}
+unsafe extern "C" fn stub_create_bigint_u64(_: napi_env, _: u64, _: *mut napi_value) -> napi_status {
+    eprintln!("Node-API symbol napi_create_bigint_uint64 has not been loaded");
+    1
+}
+unsafe extern "C" fn stub_get_bigint_i64(_: napi_env, _: napi_value, _: *mut i64, _: *mut bool) -> napi_status {
+    eprintln!("Node-API symbol napi_get_value_bigint_int64 has not been loaded");
+    1
+}
+unsafe extern "C" fn stub_get_bigint_u64(_: napi_env, _: napi_value, _: *mut u64, _: *mut bool) -> napi_status {
+    eprintln!("Node-API symbol napi_get_value_bigint_uint64 has not been loaded");
+    1
+}
+unsafe extern "C" fn stub_is_typedarray(_: napi_env, _: napi_value, _: *mut bool) -> napi_status {
+    eprintln!("Node-API symbol napi_is_typedarray has not been loaded");
+    1
+}
+unsafe extern "C" fn stub_get_typedarray_info(
+    _: napi_env,
+    _: napi_value,
+    _: *mut i32,
+    _: *mut usize,
+    _: *mut *mut c_void,
+    _: *mut napi_value,
+    _: *mut usize,
+) -> napi_status {
+    eprintln!("Node-API symbol napi_get_typedarray_info has not been loaded");
+    1
+}
+unsafe extern "C" fn stub_create_arraybuffer(_: napi_env, _: usize, _: *mut *mut c_void, _: *mut napi_value) -> napi_status {
+    eprintln!("Node-API symbol napi_create_arraybuffer has not been loaded");
+    1
+}
+unsafe extern "C" fn stub_create_typedarray(_: napi_env, _: i32, _: usize, _: napi_value, _: usize, _: *mut napi_value) -> napi_status {
+    eprintln!("Node-API symbol napi_create_typedarray has not been loaded");
+    1
+}
 
 struct NapiTable {
     napi_get_cb_info: FnGetCbInfo,
@@ -289,6 +341,14 @@ struct NapiTable {
     napi_get_value_int64: FnGetI64,
     napi_create_double: FnCreateDouble,
     napi_create_int64: FnCreateI64,
+    napi_create_bigint_int64: FnCreateBigintI64,
+    napi_create_bigint_uint64: FnCreateBigintU64,
+    napi_get_value_bigint_int64: FnGetBigintI64,
+    napi_get_value_bigint_uint64: FnGetBigintU64,
+    napi_is_typedarray: FnIsTypedarray,
+    napi_get_typedarray_info: FnGetTypedarrayInfo,
+    napi_create_arraybuffer: FnCreateArraybuffer,
+    napi_create_typedarray: FnCreateTypedarray,
     napi_get_boolean: FnGetBoolean,
     napi_create_object: FnCreateObject,
     napi_create_array_with_length: FnCreateArray,
@@ -326,6 +386,14 @@ static mut NAPI: NapiTable = NapiTable {
     napi_get_value_int64: stub_get_i64,
     napi_create_double: stub_create_double,
     napi_create_int64: stub_create_i64,
+    napi_create_bigint_int64: stub_create_bigint_i64,
+    napi_create_bigint_uint64: stub_create_bigint_u64,
+    napi_get_value_bigint_int64: stub_get_bigint_i64,
+    napi_get_value_bigint_uint64: stub_get_bigint_u64,
+    napi_is_typedarray: stub_is_typedarray,
+    napi_get_typedarray_info: stub_get_typedarray_info,
+    napi_create_arraybuffer: stub_create_arraybuffer,
+    napi_create_typedarray: stub_create_typedarray,
     napi_get_boolean: stub_get_boolean,
     napi_create_object: stub_create_object,
     napi_create_array_with_length: stub_create_array,
@@ -408,6 +476,14 @@ unsafe fn fill_table(host: &Library) {
     load_one!(napi_get_value_int64, b"napi_get_value_int64\0", FnGetI64);
     load_one!(napi_create_double, b"napi_create_double\0", FnCreateDouble);
     load_one!(napi_create_int64, b"napi_create_int64\0", FnCreateI64);
+    load_one!(napi_create_bigint_int64, b"napi_create_bigint_int64\0", FnCreateBigintI64);
+    load_one!(napi_create_bigint_uint64, b"napi_create_bigint_uint64\0", FnCreateBigintU64);
+    load_one!(napi_get_value_bigint_int64, b"napi_get_value_bigint_int64\0", FnGetBigintI64);
+    load_one!(napi_get_value_bigint_uint64, b"napi_get_value_bigint_uint64\0", FnGetBigintU64);
+    load_one!(napi_is_typedarray, b"napi_is_typedarray\0", FnIsTypedarray);
+    load_one!(napi_get_typedarray_info, b"napi_get_typedarray_info\0", FnGetTypedarrayInfo);
+    load_one!(napi_create_arraybuffer, b"napi_create_arraybuffer\0", FnCreateArraybuffer);
+    load_one!(napi_create_typedarray, b"napi_create_typedarray\0", FnCreateTypedarray);
     load_one!(napi_get_boolean, b"napi_get_boolean\0", FnGetBoolean);
     load_one!(napi_create_object, b"napi_create_object\0", FnCreateObject);
     load_one!(napi_create_array_with_length, b"napi_create_array_with_length\0", FnCreateArray);
@@ -657,4 +733,59 @@ pub unsafe fn napi_unwrap(env: napi_env, object: napi_value, result: *mut *mut c
 #[inline]
 pub unsafe fn napi_get_new_target(env: napi_env, info: napi_callback_info, result: *mut napi_value) -> napi_status {
     (NAPI.napi_get_new_target)(env, info, result)
+}
+
+#[inline]
+pub unsafe fn napi_create_bigint_int64(env: napi_env, value: i64, result: *mut napi_value) -> napi_status {
+    (NAPI.napi_create_bigint_int64)(env, value, result)
+}
+
+#[inline]
+pub unsafe fn napi_create_bigint_uint64(env: napi_env, value: u64, result: *mut napi_value) -> napi_status {
+    (NAPI.napi_create_bigint_uint64)(env, value, result)
+}
+
+#[inline]
+pub unsafe fn napi_get_value_bigint_int64(env: napi_env, value: napi_value, result: *mut i64, lossless: *mut bool) -> napi_status {
+    (NAPI.napi_get_value_bigint_int64)(env, value, result, lossless)
+}
+
+#[inline]
+pub unsafe fn napi_get_value_bigint_uint64(env: napi_env, value: napi_value, result: *mut u64, lossless: *mut bool) -> napi_status {
+    (NAPI.napi_get_value_bigint_uint64)(env, value, result, lossless)
+}
+
+#[inline]
+pub unsafe fn napi_is_typedarray(env: napi_env, value: napi_value, result: *mut bool) -> napi_status {
+    (NAPI.napi_is_typedarray)(env, value, result)
+}
+
+#[inline]
+pub unsafe fn napi_get_typedarray_info(
+    env: napi_env,
+    typedarray: napi_value,
+    array_type: *mut i32,
+    length: *mut usize,
+    data: *mut *mut c_void,
+    arraybuffer: *mut napi_value,
+    byte_offset: *mut usize,
+) -> napi_status {
+    (NAPI.napi_get_typedarray_info)(env, typedarray, array_type, length, data, arraybuffer, byte_offset)
+}
+
+#[inline]
+pub unsafe fn napi_create_arraybuffer(env: napi_env, byte_length: usize, data: *mut *mut c_void, result: *mut napi_value) -> napi_status {
+    (NAPI.napi_create_arraybuffer)(env, byte_length, data, result)
+}
+
+#[inline]
+pub unsafe fn napi_create_typedarray(
+    env: napi_env,
+    array_type: i32,
+    length: usize,
+    arraybuffer: napi_value,
+    byte_offset: usize,
+    result: *mut napi_value,
+) -> napi_status {
+    (NAPI.napi_create_typedarray)(env, array_type, length, arraybuffer, byte_offset, result)
 }

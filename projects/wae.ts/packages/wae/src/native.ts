@@ -30,9 +30,9 @@ export type NativeAuditFilter = {
     kind?: 'user' | 'agent';
     id?: string;
     capability?: string;
-    fromMs?: number;
-    toMs?: number;
-    limit?: number;
+    fromMs?: bigint;
+    toMs?: bigint;
+    limit?: bigint;
 };
 
 export type WaeNative = {
@@ -230,7 +230,7 @@ export function inspectNative(
     const addonPath = resolveNativePath(options);
     const addon = loadAt(addonPath, platformKey(options), options.load ?? ((file: string) => NATIVE_REQUIRE(file)));
     const probe = addon.probe();
-    const entries = JSON.parse(addon.auditQuery({ capability: 'wae.native.probe', limit: 5 })) as unknown;
+    const entries = JSON.parse(addon.auditQuery({ capability: 'wae.native.probe', limit: 5n })) as unknown;
     return {
         platformKey: platformKey(options),
         path: addonPath,

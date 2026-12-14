@@ -16,7 +16,7 @@ use std::{
 };
 
 use wae::{
-    CallContext, Error, Result,
+    Bytes, CallContext, Error, Result,
     audit::{ActorKind, Auditor, Mode, Query, napi_call},
     class, function, object, register_module,
     webview::{IpcHandler, IpcOutcome, IpcSink, OpenOptions},
@@ -52,6 +52,35 @@ struct ProbeReport {
     platform: String,
     /// CPU 架构。
     arch: String,
+}
+
+/// 双端共用的嵌套计数对象。
+#[object]
+#[derive(Debug, Clone)]
+struct WideMeta {
+    /// 无符号计数。
+    count: u64,
+    /// 可选标签；省略即不写该键。
+    label: Option<String>,
+}
+
+/// 双端共用的值对象验收样例：BigInt、可选字段与字节视图。
+///
+/// N-API 与 WASM 各自把宿主值转换成同一份 Rust 类型；`id` 与 `meta.count`
+/// 是 `u64`，在 JS 侧必须表现为 `bigint`，`payload` 必须是 `Uint8Array`。
+#[object]
+#[derive(Debug, Clone)]
+struct WideSample {
+    /// 无符号 64 位标识。
+    id: u64,
+    /// 可选的有符号偏移。
+    delta: Option<i64>,
+    /// 字节视图。
+    payload: Bytes,
+    /// 32 位计数的数组，用于核对有限整数校验。
+    flags: Vec<u32>,
+    /// 嵌套计数对象。
+    meta: WideMeta,
 }
 
 /// 审计查询过滤条件。
@@ -97,6 +126,12 @@ fn probe(ctx: &CallContext) -> Result<ProbeReport> {
         .targets(0, "native addon probe")
         .run(|| wae::ToJs::to_js(report.clone(), ctx.env()))?;
     Ok(report)
+}
+
+/// 原样返回验收样例，用于核对 BigInt、可选字段与 `Uint8Array` 的双向转换。
+#[function(js_name = "wideEcho")]
+fn wide_echo(sample: WideSample) -> Result<WideSample> {
+    Ok(sample)
 }
 
 /// 异步探针：在 Node 托管线程池上运行，用来验证 async 导出与 Promise 结算。
@@ -313,4 +348,27 @@ fn harness_close(handle: u64) -> Result<()> {
     }
 }
 
-register_module![version, capabilities, probe, probe_async, audit_query, harness_open, harness_eval, harness_wait_for, harness_screenshot, harness_pump, harness_post, harness_take_ipc, harness_close; Counter];
+/// 写入系统安装包：`specJson`/`optionsJson` 是 `InstallerSpec`/`MsiOptions` 的
+/// camelCase wire JSON，返回 `WriteReport` JSON。当前仅 MSI（Windows 主机）。
+#[function(js_name = "installerWrite")]
+fn installer_write(spec_json: String, options_json: Option<String>) -> Result<String> {
+    let spec: wae::installer::InstallerSpec =
+        serde_json::from_str(&spec_json).map_err(|error| Error::invalid_input(format!("installer spec: {error}")))?;
+    let options: wae::installer::MsiOptions = match options_json.as_deref().map(str::trim) {
+        Some(text) if !text.is_empty() => {
+            serde_json::from_str(text).map_err(|error| Error::invalid_input(format!("installer options: {error}")))?
+        }
+        _ => wae::installer::MsiOptions::default(),
+    };
+    let report = wae::installer::write_msi(&spec, &options).map_err(|error| Error::new(error.to_string()))?;
+    serde_json::to_string(&report).map_err(|error| Error::new(error.to_string()))
+}
+
+/// 回读校验一个已产出的 MSI：经系统 `msi.dll` 逐表查询，返回 `VerifyReport` JSON。
+#[function(js_name = "installerVerify")]
+fn installer_verify(path: String) -> Result<String> {
+    let report = wae::installer::verify_msi(std::path::Path::new(&path)).map_err(|error| Error::new(error.to_string()))?;
+    serde_json::to_string(&report).map_err(|error| Error::new(error.to_string()))
+}
+
+register_module![version, capabilities, probe, wide_echo, probe_async, audit_query, harness_open, harness_eval, harness_wait_for, harness_screenshot, harness_pump, harness_post, harness_take_ipc, harness_close, installer_write, installer_verify; Counter];

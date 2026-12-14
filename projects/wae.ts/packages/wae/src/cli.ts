@@ -337,7 +337,7 @@ type SmokeAddon = {
     version(): string;
     capabilities(): Record<string, unknown>;
     probe?: () => { ok?: boolean };
-    auditQuery?: (filter?: { capability?: string; limit?: number }) => string;
+    auditQuery?: (filter?: { capability?: string; limit?: bigint }) => string;
 };
 
 async function cmdNativeSmoke(options: ParsedOptions, ctx: CommandContext): Promise<number> {
@@ -408,7 +408,7 @@ async function cmdNativeSmoke(options: ParsedOptions, ctx: CommandContext): Prom
         let auditEntries = 0;
         let auditState = 'not exported';
         if (typeof addon.auditQuery === 'function') {
-            const entries = JSON.parse(addon.auditQuery({ limit: 5 })) as unknown;
+            const entries = JSON.parse(addon.auditQuery({ limit: 5n })) as unknown;
             if (!Array.isArray(entries) || entries.length === 0) {
                 throw new WaeBuildError(BUILD_CODES.platformPackageInvalid, 'auditQuery did not return any audit entry', {
                     platform: key,
@@ -504,13 +504,13 @@ async function cmdNativeAudit(options: ParsedOptions, ctx: CommandContext): Prom
         filter.capability = options.capability;
     }
     if (typeof options.from === 'number') {
-        filter.fromMs = options.from;
+        filter.fromMs = BigInt(options.from);
     }
     if (typeof options.to === 'number') {
-        filter.toMs = options.to;
+        filter.toMs = BigInt(options.to);
     }
     if (typeof options.limit === 'number') {
-        filter.limit = options.limit;
+        filter.limit = BigInt(options.limit);
     }
     try {
         const addon = loadNative();

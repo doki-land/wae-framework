@@ -13,14 +13,14 @@ import { fileURLToPath } from 'node:url';
 
 /** The harness-relevant part of the shared platform addon. */
 export interface HarnessNative {
-    harnessOpen(optionsJson: string): number;
-    harnessEval(handle: number, script: string): string;
-    harnessWaitFor(handle: number, script: string, timeoutMs: number): string;
-    harnessScreenshot(handle: number, path: string): string;
-    harnessPump(handle: number): boolean;
-    harnessPost(handle: number, text: string): void;
-    harnessTakeIpc(handle: number): string;
-    harnessClose(handle: number): void;
+    harnessOpen(optionsJson: string): bigint;
+    harnessEval(handle: bigint, script: string): string;
+    harnessWaitFor(handle: bigint, script: string, timeoutMs: bigint): string;
+    harnessScreenshot(handle: bigint, path: string): string;
+    harnessPump(handle: bigint): boolean;
+    harnessPost(handle: bigint, text: string): void;
+    harnessTakeIpc(handle: bigint): string;
+    harnessClose(handle: bigint): void;
 }
 
 /** Structured failure for a missing platform, artifact or invalid addon. */

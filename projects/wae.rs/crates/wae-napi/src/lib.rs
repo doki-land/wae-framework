@@ -19,7 +19,7 @@ pub use sys::setup;
 mod convert;
 mod meta;
 
-pub use convert::{FromJs, Json, ToJs, js_to_json, json_to_js};
+pub use convert::{Bytes, FromJs, Json, ToJs, js_to_json, json_to_js};
 pub use meta::{ClassMeta, FunctionMeta, MethodKind, MethodMeta, ParamMeta, TsType, TypeDecl, metadata_json, metadata_json_all};
 
 use std::{
@@ -168,6 +168,20 @@ impl Env {
     pub fn int64(self, value: i64) -> Result<JsValue> {
         let mut out = ptr::null_mut();
         check(unsafe { napi_create_int64(self.0, value, &mut out) })?;
+        Ok(JsValue { env: self, value: out })
+    }
+
+    /// 创建 JS `bigint`（有符号 64 位）。
+    pub fn bigint_i64(self, value: i64) -> Result<JsValue> {
+        let mut out = ptr::null_mut();
+        check(unsafe { napi_create_bigint_int64(self.0, value, &mut out) })?;
+        Ok(JsValue { env: self, value: out })
+    }
+
+    /// 创建 JS `bigint`（无符号 64 位）。
+    pub fn bigint_u64(self, value: u64) -> Result<JsValue> {
+        let mut out = ptr::null_mut();
+        check(unsafe { napi_create_bigint_uint64(self.0, value, &mut out) })?;
         Ok(JsValue { env: self, value: out })
     }
 
@@ -382,6 +396,35 @@ impl JsValue {
         let mut out = 0i64;
         check(unsafe { napi_get_value_int64(self.env.raw(), self.value, &mut out) })?;
         Ok(out)
+    }
+
+    /// 将 `bigint` 读作 `i64`；超出 `i64` 时拒绝而不是回绕。
+    pub fn as_bigint_i64(self) -> Result<i64> {
+        let mut out = 0i64;
+        let mut lossless = false;
+        check(unsafe { napi_get_value_bigint_int64(self.env.raw(), self.value, &mut out, &mut lossless) })?;
+        if !lossless {
+            return Err(Error::new("expected a bigint in the i64 range"));
+        }
+        Ok(out)
+    }
+
+    /// 将 `bigint` 读作 `u64`；负数或超出 `u64` 时拒绝。
+    pub fn as_bigint_u64(self) -> Result<u64> {
+        let mut out = 0u64;
+        let mut lossless = false;
+        check(unsafe { napi_get_value_bigint_uint64(self.env.raw(), self.value, &mut out, &mut lossless) })?;
+        if !lossless {
+            return Err(Error::new("expected a bigint in the u64 range"));
+        }
+        Ok(out)
+    }
+
+    /// 是否为 TypedArray 视图。
+    pub fn is_typedarray(self) -> Result<bool> {
+        let mut result = false;
+        check(unsafe { napi_is_typedarray(self.env.raw(), self.value, &mut result) })?;
+        Ok(result)
     }
 
     /// 将值转为 `f64`。

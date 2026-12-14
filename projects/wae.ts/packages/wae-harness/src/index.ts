@@ -22,10 +22,10 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 /** One open harness window. */
 export class Harness {
     private readonly native: HarnessNative;
-    private readonly handle: number;
+    private readonly handle: bigint;
     private closed = false;
 
-    private constructor(native: HarnessNative, handle: number) {
+    private constructor(native: HarnessNative, handle: bigint) {
         this.native = native;
         this.handle = handle;
     }
@@ -45,7 +45,7 @@ export class Harness {
     /** Poll a script until it evaluates to `true`; throws `harness_timeout` with the last value. */
     waitFor(script: string, timeoutMs: number = DEFAULT_TIMEOUT_MS): unknown {
         this.ensureOpen();
-        return JSON.parse(this.native.harnessWaitFor(this.handle, script, timeoutMs)) as unknown;
+        return JSON.parse(this.native.harnessWaitFor(this.handle, script, BigInt(timeoutMs))) as unknown;
     }
 
     /** Wait until the document finishes loading. */

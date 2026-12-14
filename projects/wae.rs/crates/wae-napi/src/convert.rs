@@ -123,11 +123,60 @@ macro_rules! int_from_js {
         $(
             impl FromJs for $ty {
                 fn from_js(value: JsValue) -> Result<Self> {
-                    if value.type_of()? != crate::sys::napi_number {
-                        return Err(mismatch("integer", value));
+                    let raw = integral_number(value, stringify!($ty))?;
+                    let min = <$ty>::MIN as f64;
+                    let max = <$ty>::MAX as f64;
+                    if raw < min || raw > max {
+                        return Err(Error::new(format!(
+                            "expected {} in range, got {}",
+                            stringify!($ty),
+                            raw
+                        )));
                     }
-                    let raw = value.as_i64()?;
-                    <$ty>::try_from(raw).map_err(|_| {
+                    Ok(raw as $ty)
+                }
+            }
+
+            impl ToJs for $ty {
+                fn to_js(self, env: Env) -> Result<JsValue> {
+                    env.int64(self as i64)
+                }
+            }
+        )*
+    };
+}
+
+int_from_js!(i8, i16, i32, u8, u16, u32);
+
+/// JavaScript 安全整数上界（`Number.MAX_SAFE_INTEGER`）。
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+/// 读取一个必须是有限整数的 JS number；拒绝小数、`NaN` 与无穷。
+fn integral_number(value: JsValue, expected: &str) -> Result<f64> {
+    if value.type_of()? != crate::sys::napi_number {
+        return Err(mismatch(expected, value));
+    }
+    let raw = value.as_f64()?;
+    if !raw.is_finite() || raw.fract() != 0.0 {
+        return Err(Error::new(format!("expected {expected} to be a finite integer, got {}", value.describe())));
+    }
+    Ok(raw)
+}
+
+macro_rules! platform_int_from_js {
+    ($($ty:ty),* $(,)?) => {
+        $(
+            impl FromJs for $ty {
+                fn from_js(value: JsValue) -> Result<Self> {
+                    let raw = integral_number(value, stringify!($ty))?;
+                    if raw < -MAX_SAFE_INTEGER || raw > MAX_SAFE_INTEGER {
+                        return Err(Error::new(format!(
+                            "expected {} within the JavaScript safe integer range, got {}",
+                            stringify!($ty),
+                            raw
+                        )));
+                    }
+                    <$ty>::try_from(raw as i64).map_err(|_| {
                         Error::new(format!("expected {} in range, got {}", stringify!($ty), raw))
                     })
                 }
@@ -142,7 +191,99 @@ macro_rules! int_from_js {
     };
 }
 
-int_from_js!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
+platform_int_from_js!(isize, usize);
+
+impl FromJs for i64 {
+    fn from_js(value: JsValue) -> Result<Self> {
+        if value.type_of()? != crate::sys::napi_bigint {
+            return Err(mismatch("bigint", value));
+        }
+        value.as_bigint_i64()
+    }
+}
+
+impl ToJs for i64 {
+    fn to_js(self, env: Env) -> Result<JsValue> {
+        env.bigint_i64(self)
+    }
+}
+
+impl FromJs for u64 {
+    fn from_js(value: JsValue) -> Result<Self> {
+        if value.type_of()? != crate::sys::napi_bigint {
+            return Err(mismatch("bigint", value));
+        }
+        value.as_bigint_u64()
+    }
+}
+
+impl ToJs for u64 {
+    fn to_js(self, env: Env) -> Result<JsValue> {
+        env.bigint_u64(self)
+    }
+}
+
+/// 字节视图：与 JS `Uint8Array` 双向映射。
+///
+/// 首版按视图覆盖的区间复制字节，`byteOffset` 非零的子视图同样可用；
+/// `Vec<u8>` 仍映射为数值数组，两者不要混用。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bytes(pub Vec<u8>);
+
+impl FromJs for Bytes {
+    fn from_js(value: JsValue) -> Result<Self> {
+        if !value.is_typedarray()? {
+            return Err(mismatch("Uint8Array", value));
+        }
+        let mut kind = 0i32;
+        let mut length = 0usize;
+        let mut data = std::ptr::null_mut();
+        let mut buffer = std::ptr::null_mut();
+        let mut offset = 0usize;
+        let status = unsafe {
+            crate::sys::napi_get_typedarray_info(value.env().raw(), value.raw(), &mut kind, &mut length, &mut data, &mut buffer, &mut offset)
+        };
+        if status != 0 {
+            return Err(Error::new(format!("napi_get_typedarray_info returned {status}")));
+        }
+        if kind != crate::sys::napi_uint8_array {
+            return Err(mismatch("Uint8Array", value));
+        }
+        if length == 0 {
+            return Ok(Self(Vec::new()));
+        }
+        if data.is_null() {
+            return Err(Error::new("expected a Uint8Array with readable storage"));
+        }
+        let slice = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), length) };
+        Ok(Self(slice.to_vec()))
+    }
+}
+
+impl ToJs for Bytes {
+    fn to_js(self, env: Env) -> Result<JsValue> {
+        let mut data = std::ptr::null_mut();
+        let mut buffer = std::ptr::null_mut();
+        let status = unsafe { crate::sys::napi_create_arraybuffer(env.raw(), self.0.len(), &mut data, &mut buffer) };
+        if status != 0 {
+            return Err(Error::new(format!("napi_create_arraybuffer returned {status}")));
+        }
+        if !self.0.is_empty() {
+            if data.is_null() {
+                return Err(Error::new("napi_create_arraybuffer returned no storage"));
+            }
+            unsafe {
+                std::ptr::copy_nonoverlapping(self.0.as_ptr(), data.cast::<u8>(), self.0.len());
+            }
+        }
+        let mut out = std::ptr::null_mut();
+        let status = unsafe { crate::sys::napi_create_typedarray(env.raw(), crate::sys::napi_uint8_array, self.0.len(), buffer, 0, &mut out) };
+        if status != 0 {
+            return Err(Error::new(format!("napi_create_typedarray returned {status}")));
+        }
+        Ok(JsValue::from_raw(env, out))
+    }
+}
 
 impl<T: FromJs> FromJs for Option<T> {
     fn from_js(value: JsValue) -> Result<Self> {

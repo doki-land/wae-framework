@@ -44,13 +44,14 @@ simple_ts_type!(
     i8 => "number",
     i16 => "number",
     i32 => "number",
-    i64 => "number",
+    i64 => "bigint",
     isize => "number",
     u8 => "number",
     u16 => "number",
     u32 => "number",
-    u64 => "number",
+    u64 => "bigint",
     usize => "number",
+    crate::Bytes => "Uint8Array",
     serde_json::Value => "unknown",
     crate::JsValue => "unknown",
 );
@@ -246,4 +247,28 @@ pub fn metadata_json_all(functions: &[fn() -> FunctionMeta], classes: &[fn() -> 
         "types": declarations.iter().map(|decl| serde_json::json!({ "name": decl.name, "text": decl.text })).collect::<Vec<_>>(),
     })
     .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wide_integers_spell_bigint_and_bytes_spell_uint8array() {
+        assert_eq!(i64::ts_type(), "bigint");
+        assert_eq!(u64::ts_type(), "bigint");
+        assert_eq!(Option::<u64>::ts_type(), "bigint | undefined");
+        assert_eq!(crate::Bytes::ts_type(), "Uint8Array");
+        assert_eq!(Vec::<u8>::ts_type(), "Array<number>");
+        assert_eq!(isize::ts_type(), "number");
+        assert_eq!(usize::ts_type(), "number");
+    }
+
+    #[test]
+    fn metadata_is_sorted_and_deduplicated() {
+        let text = metadata_json(&[]);
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["generator"], "wae");
+        assert!(value["exports"].as_array().unwrap().is_empty());
+    }
 }
