@@ -91,6 +91,8 @@ impl ToJs for &str {
     }
 }
 
+/// 浮点按 IEEE 754 原样传递：`NaN`、正负无穷与负零都保留，
+/// 不做有限性检查；需要有限值的领域函数自行拒绝。
 impl FromJs for f64 {
     fn from_js(value: JsValue) -> Result<Self> {
         if value.type_of()? != crate::sys::napi_number {
@@ -100,6 +102,8 @@ impl FromJs for f64 {
     }
 }
 
+/// `f32` 从 JS number 读取后按 Rust 的 `as f32` 舍入；
+/// 超出 `f32` 范围的值会成为无穷，`NaN` 与负零保持。
 impl FromJs for f32 {
     fn from_js(value: JsValue) -> Result<Self> {
         Ok(f64::from_js(value)? as f32)
@@ -285,6 +289,10 @@ impl ToJs for Bytes {
     }
 }
 
+/// `Option<T>` 把缺失属性、`undefined` 与显式 `null` 都视为 `None`。
+///
+/// 需要区分「未提供」与「显式为 null」的字段必须单独建模；
+/// 本层不替调用方猜测语义。
 impl<T: FromJs> FromJs for Option<T> {
     fn from_js(value: JsValue) -> Result<Self> {
         if value.is_undefined()? || value.type_of()? == crate::sys::napi_null {

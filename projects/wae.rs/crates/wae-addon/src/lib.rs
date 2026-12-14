@@ -77,6 +77,10 @@ struct WideSample {
     delta: Option<i64>,
     /// 字节视图。
     payload: Bytes,
+    /// 双精度值，用于核对 NaN、无穷与负零。
+    ratio: f64,
+    /// 单精度值，用于核对 `f32` 舍入。
+    precise: f32,
     /// 32 位计数的数组，用于核对有限整数校验。
     flags: Vec<u32>,
     /// 嵌套计数对象。
