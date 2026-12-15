@@ -1037,6 +1037,7 @@ fn expand_object(input: DeriveInput) -> syn::Result<TokenStream2> {
 
         impl ::wae::FromJs for #name {
             fn from_js(__value: ::wae::JsValue) -> ::wae::Result<Self> {
+                let __value = __value.expect_object()?;
                 Ok(Self {
                     #(#from_fields)*
                 })
@@ -1149,6 +1150,7 @@ fn expand_wasm_object(input: DeriveInput) -> syn::Result<TokenStream2> {
 
         impl ::wae_wasm::FromWasm for #name {
             fn from_wasm(__value: ::wae_wasm::JsValue) -> ::wae_wasm::Result<Self> {
+                ::wae_wasm::expect_object(&__value)?;
                 Ok(Self {
                     #(#from_fields)*
                 })

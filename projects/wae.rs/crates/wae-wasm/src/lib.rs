@@ -124,6 +124,15 @@ pub fn object_field(value: &JsValue, name: &str) -> Result<JsValue> {
     Reflect::get(value, &JsValue::from_str(name)).map_err(js_error)
 }
 
+/// 校验一个 JS 值可以当作请求对象读取：非 `null` 的对象，且不是数组或函数；
+/// 否则按 `expected object, got <类型>` 报告，与 N-API 端同一措辞。
+pub fn expect_object(value: &JsValue) -> Result<()> {
+    if value.is_null() || !value.is_object() || Array::is_array(value) || value.is_function() {
+        return Err(mismatch("object", value));
+    }
+    Ok(())
+}
+
 /// 在 JS 对象上写一个命名属性。
 pub fn set_object_field(object: &JsValue, name: &str, value: JsValue) -> Result<()> {
     Reflect::set(object, &JsValue::from_str(name), &value).map_err(js_error)?;

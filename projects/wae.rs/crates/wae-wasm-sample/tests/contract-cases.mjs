@@ -166,5 +166,12 @@ export function runValueContract(host, expectedVersion) {
         'dictionary __proto__',
     );
 
+    // A request object must be a plain object: null, strings, arrays and a
+    // nested null object all report the same frozen wording on every host.
+    expectRejected(host, () => host.wideEcho(null), /expected object, got null/, 'null request');
+    expectRejected(host, () => host.wideEcho('x'), /expected object, got string/, 'string request');
+    expectRejected(host, () => host.wideEcho([]), /expected object, got array/, 'array request');
+    expectRejected(host, () => host.wideEcho(sample({ meta: null })), /field `meta`: expected object, got null/, 'meta null');
+
     return `value contract ok (${echoed.id})`;
 }

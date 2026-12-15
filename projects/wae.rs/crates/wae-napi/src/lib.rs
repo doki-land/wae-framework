@@ -453,6 +453,16 @@ impl JsValue {
         Ok(result)
     }
 
+    /// 校验该值可以当作请求对象读取：必须是普通对象，且不是数组或函数；
+    /// 否则按 `expected object, got <类型>` 报告，与 WASM 端同一措辞。
+    pub fn expect_object(self) -> Result<Self> {
+        let kind = self.type_of()?;
+        if kind != sys::napi_object || self.is_array()? {
+            return Err(Error::new(format!("expected object, got {}", self.describe())));
+        }
+        Ok(self)
+    }
+
     /// 读取数组下标元素。
     pub fn element(self, index: u32) -> Result<JsValue> {
         let mut out = ptr::null_mut();
