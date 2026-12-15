@@ -18,6 +18,8 @@ export type WideSample = {
     precise: number;
     flags: number[];
     meta: { count: bigint; label?: string };
+    /** Optional dictionary: own enumerable string keys only; `__proto__` is rejected. */
+    tags?: Record<string, number>;
 };
 
 /** Addon surface used by the contract check. */

@@ -12,7 +12,11 @@ const detail = document.querySelector('#detail');
 try {
     await init();
     const metadata = await (await fetch('../../pkg/package.json')).json();
-    status.textContent = runValueContract(wasm, metadata.version);
+    status.textContent = runValueContract({
+        version: () => wasm.waeContractVersion(),
+        wideEcho: (value) => wasm.waeWideEcho(value),
+        rejectPrefix: 'wasm/argument-invalid: ',
+    }, metadata.version);
     status.dataset.status = 'ok';
 } catch (error) {
     status.textContent = String(error);

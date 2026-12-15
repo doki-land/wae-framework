@@ -349,7 +349,8 @@ impl<T: FromJs> FromJs for Vec<T> {
         let length = value.get_named("length")?.as_i64()?.max(0);
         let mut items = Vec::with_capacity(length as usize);
         for index in 0..length as u32 {
-            items.push(T::from_js(value.element(index)?)?);
+            let item = T::from_js(value.element(index)?).map_err(|error: Error| error.context(format!("index {index}")))?;
+            items.push(item);
         }
         Ok(items)
     }
@@ -375,7 +376,12 @@ impl<T: FromJs> FromJs for HashMap<String, T> {
         let mut map = HashMap::with_capacity(length as usize);
         for index in 0..length as u32 {
             let key = names.element(index)?.as_string()?;
-            map.insert(key.clone(), T::from_js(value.get_named(&key)?)?);
+            // `__proto__` 会被 JS 的 `[[Set]]` 当作原型改写，静默丢键；字典入口直接拒绝。
+            if key == "__proto__" {
+                return Err(Error::new("dictionary key `__proto__` is reserved"));
+            }
+            let item = T::from_js(value.get_named(&key)?).map_err(|error: Error| error.context(format!("key `{key}`")))?;
+            map.insert(key, item);
         }
         Ok(map)
     }
@@ -385,6 +391,9 @@ impl<T: ToJs> ToJs for HashMap<String, T> {
     fn to_js(self, env: Env) -> Result<JsValue> {
         let object = env.object()?;
         for (key, item) in self {
+            if key == "__proto__" {
+                return Err(Error::new("dictionary key `__proto__` is reserved"));
+            }
             object.set_named(&key, item.to_js(env)?)?;
         }
         Ok(object)

@@ -35,6 +35,16 @@ impl Error {
     pub fn field(name: &str, error: Error) -> Self {
         Self(format!("field `{name}`: {}", error.0))
     }
+
+    /// 为一个字典键的转换失败补上键名。
+    pub fn key(name: &str, error: Error) -> Self {
+        Self(format!("key `{name}`: {}", error.0))
+    }
+
+    /// 为一个数组下标的转换失败补上下标。
+    pub fn index(index: u32, error: Error) -> Self {
+        Self(format!("index {index}: {}", error.0))
+    }
 }
 
 impl std::fmt::Display for Error {
@@ -386,7 +396,7 @@ impl<T: FromWasm> FromWasm for Vec<T> {
         let array: Array = value.unchecked_into();
         let mut items = Vec::with_capacity(array.length() as usize);
         for index in 0..array.length() {
-            items.push(T::from_wasm(array.get(index))?);
+            items.push(T::from_wasm(array.get(index)).map_err(|error| Error::index(index, error))?);
         }
         Ok(items)
     }
@@ -407,13 +417,20 @@ impl<T: FromWasm> FromWasm for HashMap<String, T> {
         if !value.is_object() || Array::is_array(&value) {
             return Err(mismatch("object", &value));
         }
-        let keys = Reflect::own_keys(&value).map_err(js_error)?;
+        let object: Object = value.unchecked_into();
+        // `Object.keys` 与 N-API 的 `napi_get_property_names` 同语义：
+        // 只列自有、可枚举、字符串键；符号键与非枚举属性都不进入字典。
+        let keys = Object::keys(&object);
         let mut map = HashMap::with_capacity(keys.length() as usize);
         for index in 0..keys.length() {
             let key = keys.get(index);
             let name = key.as_string().ok_or_else(|| Error::new("expected string keys"))?;
-            let item = Reflect::get(&value, &key).map_err(js_error)?;
-            map.insert(name, T::from_wasm(item)?);
+            // `__proto__` 会被 JS 的 `[[Set]]` 当作原型改写，静默丢键；字典入口直接拒绝。
+            if name == "__proto__" {
+                return Err(Error::new("dictionary key `__proto__` is reserved"));
+            }
+            let item = Reflect::get(&object, &key).map_err(js_error)?;
+            map.insert(name.clone(), T::from_wasm(item).map_err(|error| Error::key(&name, error))?);
         }
         Ok(map)
     }
@@ -423,6 +440,9 @@ impl<T: ToWasm> ToWasm for HashMap<String, T> {
     fn to_wasm(self) -> Result<JsValue> {
         let object = Object::new();
         for (key, item) in self {
+            if key == "__proto__" {
+                return Err(Error::new("dictionary key `__proto__` is reserved"));
+            }
             Reflect::set(object.as_ref(), &JsValue::from_str(&key), &item.to_wasm()?).map_err(js_error)?;
         }
         Ok(object.into())

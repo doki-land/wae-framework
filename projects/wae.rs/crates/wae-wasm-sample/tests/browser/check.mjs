@@ -172,7 +172,7 @@ try {
     const socket = await openPage(chrome.endpoint, `http://127.0.0.1:${port}/tests/browser/contract.html`);
     try {
         const result = await waitForContract(socket);
-        assert.match(result.text, /^wasm value contract ok/, `unexpected status text: ${result.text}`);
+        assert.match(result.text, /^value contract ok/, `unexpected status text: ${result.text}`);
         console.log(`browser contract ok (${result.text})`);
     } finally {
         socket.close();

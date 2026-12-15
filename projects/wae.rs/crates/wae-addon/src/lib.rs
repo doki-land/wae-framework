@@ -9,7 +9,7 @@
 
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     env::consts,
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
@@ -87,6 +87,8 @@ struct WideSample {
     flags: Vec<u32>,
     /// 嵌套计数对象。
     meta: WideMeta,
+    /// 字典键：只接受自有可枚举字符串键，`__proto__` 被拒绝。
+    tags: Option<HashMap<String, u32>>,
 }
 
 /// 审计查询过滤条件。

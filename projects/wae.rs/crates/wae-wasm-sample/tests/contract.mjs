@@ -20,4 +20,8 @@ assert.ok(wasmFile, `no wasm payload in ${dir}`);
 const module = await import(pathToFileURL(glue).href);
 await module.default({ module_or_path: fs.readFileSync(path.join(dir, wasmFile)) });
 
-console.log(runValueContract(module, metadata.version));
+console.log(runValueContract({
+    version: () => module.waeContractVersion(),
+    wideEcho: (value) => module.waeWideEcho(value),
+    rejectPrefix: 'wasm/argument-invalid: ',
+}, metadata.version));

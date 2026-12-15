@@ -59,6 +59,10 @@ jobs:
           wasm-pack --version
       - name: Build
         run: pnpm run build:ts
+      - name: Build the native addon for the shared contract
+        run: pnpm run build:napi
+      - name: Run the shared contract through the native addon
+        run: node projects/wae.rs/crates/wae-wasm-sample/tests/native.mjs
       - name: Build the sample package and run the shared WASM contract
         run: pnpm --filter @wae/wae run test:wasm
       - name: Build the sample package in place with the WAE CLI
