@@ -179,57 +179,115 @@ pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
 }
 
-/// 让字段结构在 JS 边界上可读可写。
+/// 让字段结构或带标签联合在 JS 边界上可读可写。
 ///
 /// 默认把 Rust `snake_case` 字段名映射为 JS `camelCase`；需要精确命名时在字段上写
-/// `#[js_name = "..."])`。`Option<T>` 字段在 JS 侧可省略，输出时为空则不写该键。
+/// `#[js_name = "..."]`。`Option<T>` 字段在 JS 侧可省略，输出时为空则不写该键。
 ///
-/// 可选参数：`deny_unknown_fields`（封闭请求的未知键在边界显式拒绝）。
+/// 枚举（带标签联合）用 `tag = "..."` 指定判别键：每个变体是具名结构或单元变体，
+/// 变体标签默认取变体名的 `kebab-case`，可用 `#[js_name = "..."]` 覆盖；读取时按
+/// 判别键匹配变体并只校验该变体的成员。例如
+/// `#[object(tag = "kind", deny_unknown_fields)]` 把 `AddBoxy { name }` 映射为
+/// `{ kind: "add-boxy", name }`。
+///
+/// 可选参数：`deny_unknown_fields`（封闭请求的未知键在边界显式拒绝）与
+/// `tag = "..."`（仅枚举）。
 #[proc_macro_attribute]
 pub fn object(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let deny = match parse_object_args(attr, "object") {
+    let args = match parse_object_args(attr, "object") {
         Ok(value) => value,
         Err(error) => return error.to_compile_error().into(),
     };
     let input = parse_macro_input!(item as DeriveInput);
-    match expand_object(input, deny) {
+    let expanded = match &input.data {
+        Data::Enum(_) => match args.tag.as_deref() {
+            Some(tag) => expand_enum_object(input, tag, args.deny_unknown_fields),
+            None => Err(syn::Error::new_spanned(&input, "`#[object]` 用于枚举时必须写 `tag = \"...\"`")),
+        },
+        _ => match args.tag {
+            Some(tag) => Err(syn::Error::new(proc_macro2::Span::call_site(), format!("`#[object(tag = \"{tag}\")]` 只适用于枚举"))),
+            None => expand_object(input, args.deny_unknown_fields),
+        },
+    };
+    match expanded {
         Ok(tokens) => retarget(tokens, "wae", &napi_target()).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
 
-/// 让字段结构在 WASM 边界上可读可写。
+/// 让字段结构或带标签联合在 WASM 边界上可读可写。
 ///
-/// 与 [`object`] 读取同一份字段定义：`snake_case` 映射 `camelCase`，
+/// 与 [`object`] 读取同一份字段定义与枚举标签：`snake_case` 映射 `camelCase`，
 /// 需要精确命名时在字段上写 `#[js_name = "..."]`。`Option<T>` 字段在
 /// JS 侧可省略，输出时为空则不写该键。与 `#[object]` 同时使用即可让
 /// 同一份类型驱动两端转换。
 ///
-/// 可选参数：`deny_unknown_fields`（封闭请求的未知键在边界显式拒绝）。
+/// 可选参数：`deny_unknown_fields`（封闭请求的未知键在边界显式拒绝）与
+/// `tag = "..."`（仅枚举）。
 #[proc_macro_attribute]
 pub fn wasm_object(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let deny = match parse_object_args(attr, "wasm_object") {
+    let args = match parse_object_args(attr, "wasm_object") {
         Ok(value) => value,
         Err(error) => return error.to_compile_error().into(),
     };
     let input = parse_macro_input!(item as DeriveInput);
-    match expand_wasm_object(input, deny) {
+    let expanded = match &input.data {
+        Data::Enum(_) => match args.tag.as_deref() {
+            Some(tag) => expand_wasm_enum_object(input, tag, args.deny_unknown_fields),
+            None => Err(syn::Error::new_spanned(&input, "`#[wasm_object]` 用于枚举时必须写 `tag = \"...\"`")),
+        },
+        _ => match args.tag {
+            Some(tag) => Err(syn::Error::new(proc_macro2::Span::call_site(), format!("`#[wasm_object(tag = \"{tag}\")]` 只适用于枚举"))),
+            None => expand_wasm_object(input, args.deny_unknown_fields),
+        },
+    };
+    match expanded {
         Ok(tokens) => retarget(tokens, "wae_wasm", &wasm_target()).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
 
-/// 解析对象宏的可选参数：空白或 `deny_unknown_fields`。
-fn parse_object_args(attr: TokenStream, name: &str) -> syn::Result<bool> {
-    let text = attr.to_string();
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Ok(false);
+/// 对象宏的参数：未知字段拒绝与可选的枚举判别键。
+struct ObjectArgs {
+    deny_unknown_fields: bool,
+    tag: Option<String>,
+}
+
+/// 解析对象宏参数：`deny_unknown_fields` 与 `tag = "..."`，逗号分隔且顺序不限。
+fn parse_object_args(attr: TokenStream, name: &str) -> syn::Result<ObjectArgs> {
+    use syn::parse::Parser;
+    let mut args = ObjectArgs { deny_unknown_fields: false, tag: None };
+    if attr.is_empty() {
+        return Ok(args);
     }
-    if trimmed == "deny_unknown_fields" {
-        return Ok(true);
+    let metas = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated.parse(attr)?;
+    for meta in metas {
+        if meta.path().is_ident("deny_unknown_fields") {
+            if !matches!(meta, syn::Meta::Path(_)) {
+                return Err(syn::Error::new_spanned(meta, "`deny_unknown_fields` 不接受取值"));
+            }
+            args.deny_unknown_fields = true;
+        }
+        else if meta.path().is_ident("tag") {
+            let syn::Meta::NameValue(named) = &meta
+            else {
+                return Err(syn::Error::new_spanned(meta, "`tag` 需要字符串字面量"));
+            };
+            let syn::Expr::Lit(literal) = &named.value
+            else {
+                return Err(syn::Error::new_spanned(meta, "`tag` 需要字符串字面量"));
+            };
+            let syn::Lit::Str(text) = &literal.lit
+            else {
+                return Err(syn::Error::new_spanned(meta, "`tag` 需要字符串字面量"));
+            };
+            args.tag = Some(text.value());
+        }
+        else {
+            return Err(syn::Error::new_spanned(meta, format!("`#[{name}]` 只接受 `deny_unknown_fields` 与 `tag = \"...\"`")));
+        }
     }
-    Err(syn::Error::new(proc_macro2::Span::call_site(), format!("`#[{name}]` 只接受可选参数 `deny_unknown_fields`")))
+    Ok(args)
 }
 
 /// 把函数包成 WASM 导出，产品 crate 不直接依赖 `wasm-bindgen`。
@@ -1267,6 +1325,353 @@ fn expand_object(input: DeriveInput, deny_unknown_fields: bool) -> syn::Result<T
                     text: format!("export interface {} {}", #ts_name, __body),
                 });
                 #(#declarations)*
+            }
+        }
+    })
+}
+
+/// 一个枚举变体：Rust 标识、JS 判别值与具名字段。
+struct EnumVariant {
+    ident: syn::Ident,
+    tag: String,
+    fields: Vec<ObjectField>,
+}
+
+/// 收集一个具名字段列表的 JS 命名与可选性（与结构体对象同一套规则）。
+fn collect_object_fields(fields: &syn::FieldsNamed) -> syn::Result<Vec<ObjectField>> {
+    let mut collected = Vec::with_capacity(fields.named.len());
+    for field in &fields.named {
+        let ident = field.ident.clone().expect("named field");
+        let mut js_name = camel_case(&ident.to_string());
+        for attr in &field.attrs {
+            if attr.path().is_ident("js_name") {
+                let Meta::NameValue(MetaNameValue { value, .. }) = &attr.meta
+                else {
+                    return Err(syn::Error::new_spanned(attr, "`#[js_name = \"...\"]` 需要字符串字面量"));
+                };
+                js_name = expr_to_string(value)?;
+            }
+        }
+        collected.push(ObjectField { ident, ty: field.ty.clone(), js_name, optional: option_inner(&field.ty).is_some() });
+    }
+    Ok(collected)
+}
+
+/// 收集带标签联合的变体：默认 `kebab-case` 标签，`#[js_name]` 覆盖，拒绝重复与元组变体。
+fn collect_enum_variants(input: &DeriveInput) -> syn::Result<Vec<EnumVariant>> {
+    if input.generics.params.iter().next().is_some() {
+        return Err(syn::Error::new_spanned(&input.generics, "带标签联合不支持泛型枚举"));
+    }
+    let Data::Enum(data) = &input.data
+    else {
+        return Err(syn::Error::new_spanned(input, "带标签联合需要枚举"));
+    };
+    if data.variants.is_empty() {
+        return Err(syn::Error::new_spanned(input, "带标签联合至少需要一个变体"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut variants = Vec::with_capacity(data.variants.len());
+    for variant in &data.variants {
+        let mut tag = snake_case(&variant.ident.to_string()).replace('_', "-");
+        for attr in &variant.attrs {
+            if attr.path().is_ident("js_name") {
+                let Meta::NameValue(MetaNameValue { value, .. }) = &attr.meta
+                else {
+                    return Err(syn::Error::new_spanned(attr, "`#[js_name = \"...\"]` 需要字符串字面量"));
+                };
+                tag = expr_to_string(value)?;
+            }
+        }
+        if !seen.insert(tag.clone()) {
+            return Err(syn::Error::new_spanned(variant, format!("重复的变体标签 `{tag}`")));
+        }
+        let fields = match &variant.fields {
+            Fields::Unit => Vec::new(),
+            Fields::Named(named) => collect_object_fields(named)?,
+            Fields::Unnamed(_) => return Err(syn::Error::new_spanned(variant, "带标签联合的变体需要具名字段或单元形式")),
+        };
+        variants.push(EnumVariant { ident: variant.ident.clone(), tag, fields });
+    }
+    Ok(variants)
+}
+
+/// 去掉变体与字段上的 `#[js_name]`，让清理后的定义可以直接交给编译器。
+fn strip_variant_js_names(cleaned: &mut DeriveInput) {
+    if let Data::Enum(data) = &mut cleaned.data {
+        for variant in &mut data.variants {
+            variant.attrs.retain(|attr| !attr.path().is_ident("js_name"));
+            if let Fields::Named(named) = &mut variant.fields {
+                for field in &mut named.named {
+                    field.attrs.retain(|attr| !attr.path().is_ident("js_name"));
+                }
+            }
+        }
+    }
+}
+
+/// `#[object(tag = "...")]` 的枚举展开：按判别值匹配变体，只校验该变体的成员。
+fn expand_enum_object(input: DeriveInput, tag: &str, deny_unknown_fields: bool) -> syn::Result<TokenStream2> {
+    let name = &input.ident;
+    let variants = collect_enum_variants(&input)?;
+    let mut cleaned = input.clone();
+    strip_variant_js_names(&mut cleaned);
+
+    let tag_label = format!("field `{tag}`");
+    let expected = variants.iter().map(|variant| variant.tag.as_str()).collect::<Vec<_>>().join(", ");
+    let from_arms = variants.iter().map(|variant| {
+        let ident = &variant.ident;
+        let tag_value = &variant.tag;
+        let mut allowed: Vec<String> = vec![tag.to_string()];
+        allowed.extend(variant.fields.iter().map(|field| field.js_name.clone()));
+        let reject = if deny_unknown_fields {
+            quote! { ::wae::reject_unknown_fields(__value, &[ #(#allowed),* ])?; }
+        }
+        else {
+            quote! {}
+        };
+        if variant.fields.is_empty() {
+            quote! {
+                #tag_value => {
+                    #reject
+                    Ok(Self::#ident)
+                }
+            }
+        }
+        else {
+            let binds = variant.fields.iter().map(|field| {
+                let field_ident = &field.ident;
+                let ty = &field.ty;
+                let js_name = &field.js_name;
+                let label = format!("field `{js_name}`");
+                quote! {
+                    #field_ident: (|| -> ::wae::Result<#ty> {
+                        <#ty as ::wae::FromJs>::from_js(__value.get_named(#js_name)?)
+                    })()
+                    .map_err(|error: ::wae::Error| error.context(#label))?,
+                }
+            });
+            quote! {
+                #tag_value => {
+                    #reject
+                    Ok(Self::#ident { #(#binds)* })
+                }
+            }
+        }
+    });
+    let to_arms = variants.iter().map(|variant| {
+        let ident = &variant.ident;
+        let tag_value = &variant.tag;
+        if variant.fields.is_empty() {
+            quote! {
+                Self::#ident => {
+                    __object.set_named(#tag, ::wae::ToJs::to_js(#tag_value.to_owned(), __env)?)?;
+                }
+            }
+        }
+        else {
+            let bindings = variant.fields.iter().map(|field| &field.ident);
+            let sets = variant.fields.iter().map(|field| {
+                let field_ident = &field.ident;
+                let js_name = &field.js_name;
+                if field.optional {
+                    quote! {
+                        if let Some(__field) = #field_ident {
+                            __object.set_named(#js_name, ::wae::ToJs::to_js(__field, __env)?)?;
+                        }
+                    }
+                }
+                else {
+                    quote! {
+                        __object.set_named(#js_name, ::wae::ToJs::to_js(#field_ident, __env)?)?;
+                    }
+                }
+            });
+            quote! {
+                Self::#ident { #(#bindings),* } => {
+                    __object.set_named(#tag, ::wae::ToJs::to_js(#tag_value.to_owned(), __env)?)?;
+                    #(#sets)*
+                }
+            }
+        }
+    });
+    let ts_variants = variants.iter().map(|variant| {
+        let tag_value = &variant.tag;
+        let field_parts = variant.fields.iter().map(|field| {
+            let js_name = &field.js_name;
+            let ty = option_inner(&field.ty).unwrap_or(&field.ty);
+            let key = if field.optional { format!("{js_name}?") } else { js_name.clone() };
+            quote! {
+                __parts.push(format!("{}: {}", #key, <#ty as ::wae::TsType>::ts_type()));
+            }
+        });
+        quote! {
+            {
+                let mut __parts: Vec<String> = vec![format!("{}: \"{}\"", #tag, #tag_value)];
+                #(#field_parts)*
+                __variants.push(format!("{{ {} }}", __parts.join("; ")));
+            }
+        }
+    });
+    let nested_declarations = variants.iter().flat_map(|variant| {
+        variant.fields.iter().map(|field| {
+            let ty = &field.ty;
+            quote! { <#ty as ::wae::TsType>::declarations(__out); }
+        })
+    });
+    let ts_name = name.to_string();
+
+    Ok(quote! {
+        #cleaned
+
+        impl ::wae::FromJs for #name {
+            fn from_js(__value: ::wae::JsValue) -> ::wae::Result<Self> {
+                let __value = __value.expect_object()?;
+                let __tag = <String as ::wae::FromJs>::from_js(__value.get_named(#tag)?)
+                    .map_err(|error: ::wae::Error| error.context(#tag_label))?;
+                match __tag.as_str() {
+                    #(#from_arms)*
+                    other => Err(::wae::Error::new(format!(
+                        "unknown {} `{other}`, expected one of {}",
+                        #tag, #expected
+                    ))),
+                }
+            }
+        }
+
+        impl ::wae::ToJs for #name {
+            fn to_js(self, __env: ::wae::Env) -> ::wae::Result<::wae::JsValue> {
+                let __object = __env.object()?;
+                match self {
+                    #(#to_arms)*
+                }
+                Ok(__object)
+            }
+        }
+
+        impl ::wae::TsType for #name {
+            fn ts_type() -> String {
+                #ts_name.to_string()
+            }
+
+            fn declarations(__out: &mut Vec<::wae::TypeDecl>) {
+                let mut __variants: Vec<String> = Vec::new();
+                #(#ts_variants)*
+                __out.push(::wae::TypeDecl {
+                    name: #ts_name.to_string(),
+                    text: format!("export type {} = {};", #ts_name, __variants.join(" | ")),
+                });
+                #(#nested_declarations)*
+            }
+        }
+    })
+}
+
+/// `#[wasm_object(tag = "...")]` 的枚举展开，语义与 `#[object]` 的枚举展开一致。
+fn expand_wasm_enum_object(input: DeriveInput, tag: &str, deny_unknown_fields: bool) -> syn::Result<TokenStream2> {
+    let name = &input.ident;
+    let variants = collect_enum_variants(&input)?;
+    let mut cleaned = input.clone();
+    strip_variant_js_names(&mut cleaned);
+    let expected = variants.iter().map(|variant| variant.tag.as_str()).collect::<Vec<_>>().join(", ");
+    let from_arms = variants.iter().map(|variant| {
+        let ident = &variant.ident;
+        let tag_value = &variant.tag;
+        let mut allowed: Vec<String> = vec![tag.to_string()];
+        allowed.extend(variant.fields.iter().map(|field| field.js_name.clone()));
+        let reject = if deny_unknown_fields {
+            quote! { ::wae_wasm::reject_unknown_fields(&__value, &[ #(#allowed),* ])?; }
+        }
+        else {
+            quote! {}
+        };
+        if variant.fields.is_empty() {
+            quote! {
+                #tag_value => {
+                    #reject
+                    Ok(Self::#ident)
+                }
+            }
+        }
+        else {
+            let binds = variant.fields.iter().map(|field| {
+                let field_ident = &field.ident;
+                let ty = &field.ty;
+                let js_name = &field.js_name;
+                quote! {
+                    #field_ident: <#ty as ::wae_wasm::FromWasm>::from_wasm(::wae_wasm::object_field(&__value, #js_name)?)
+                        .map_err(|error: ::wae_wasm::Error| ::wae_wasm::Error::field(#js_name, error))?,
+                }
+            });
+            quote! {
+                #tag_value => {
+                    #reject
+                    Ok(Self::#ident { #(#binds)* })
+                }
+            }
+        }
+    });
+    let to_arms = variants.iter().map(|variant| {
+        let ident = &variant.ident;
+        let tag_value = &variant.tag;
+        if variant.fields.is_empty() {
+            quote! {
+                Self::#ident => {
+                    ::wae_wasm::set_object_field(&__object, #tag, ::wae_wasm::ToWasm::to_wasm(#tag_value.to_owned())?)?;
+                }
+            }
+        }
+        else {
+            let bindings = variant.fields.iter().map(|field| &field.ident);
+            let sets = variant.fields.iter().map(|field| {
+                let field_ident = &field.ident;
+                let js_name = &field.js_name;
+                if field.optional {
+                    quote! {
+                        if let Some(__field) = #field_ident {
+                            ::wae_wasm::set_object_field(&__object, #js_name, ::wae_wasm::ToWasm::to_wasm(__field)?)?;
+                        }
+                    }
+                }
+                else {
+                    quote! {
+                        ::wae_wasm::set_object_field(&__object, #js_name, ::wae_wasm::ToWasm::to_wasm(#field_ident)?)?;
+                    }
+                }
+            });
+            quote! {
+                Self::#ident { #(#bindings),* } => {
+                    ::wae_wasm::set_object_field(&__object, #tag, ::wae_wasm::ToWasm::to_wasm(#tag_value.to_owned())?)?;
+                    #(#sets)*
+                }
+            }
+        }
+    });
+
+    Ok(quote! {
+        #cleaned
+
+        impl ::wae_wasm::FromWasm for #name {
+            fn from_wasm(__value: ::wae_wasm::JsValue) -> ::wae_wasm::Result<Self> {
+                ::wae_wasm::expect_object(&__value)?;
+                let __tag: String = <String as ::wae_wasm::FromWasm>::from_wasm(::wae_wasm::object_field(&__value, #tag)?)
+                    .map_err(|error: ::wae_wasm::Error| ::wae_wasm::Error::field(#tag, error))?;
+                match __tag.as_str() {
+                    #(#from_arms)*
+                    other => Err(::wae_wasm::Error::new(format!(
+                        "unknown {} `{other}`, expected one of {}",
+                        #tag, #expected,
+                    ))),
+                }
+            }
+        }
+
+        impl ::wae_wasm::ToWasm for #name {
+            fn to_wasm(self) -> ::wae_wasm::Result<::wae_wasm::JsValue> {
+                let __object = ::wae_wasm::new_object()?;
+                match self {
+                    #(#to_arms)*
+                }
+                Ok(__object)
             }
         }
     })

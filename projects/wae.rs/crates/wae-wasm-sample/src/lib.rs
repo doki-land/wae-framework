@@ -46,6 +46,29 @@ struct WideSample {
     tags: Option<HashMap<String, u32>>,
 }
 
+/// 带标签联合样例：判别键 `kind`，封闭请求拒绝未知字段。
+#[wasm_object(tag = "kind", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
+enum ShapeCommand {
+    /// 盒体尺寸命令。
+    #[js_name = "add-boxy"]
+    AddBoxy {
+        /// 盒体名称。
+        name: String,
+        /// 三轴尺寸。
+        size: [f32; 3],
+    },
+    /// 无字段的单元命令。
+    #[js_name = "clear"]
+    Clear,
+    /// 带可选文本的命令。
+    #[js_name = "note"]
+    Note {
+        /// 可省略的备注。
+        text: Option<String>,
+    },
+}
+
 /// 样例 crate 的版本，用来确认加载的是当前构建。
 #[wae_wasm::wasm_function(js_name = "waeContractVersion")]
 fn contract_version() -> String {
@@ -59,4 +82,10 @@ fn contract_version() -> String {
 #[wae_wasm::wasm_function(js_name = "waeWideEcho")]
 fn wide_echo(sample: WideSample) -> Result<WideSample, Error> {
     Ok(sample)
+}
+
+/// 回显一个带标签联合值，用来核对判别键、变体成员与未知字段拒绝。
+#[wae_wasm::wasm_function(js_name = "waeCommandEcho")]
+fn command_echo(command: ShapeCommand) -> Result<ShapeCommand, Error> {
+    Ok(command)
 }
