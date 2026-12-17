@@ -183,13 +183,16 @@ pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// 默认把 Rust `snake_case` 字段名映射为 JS `camelCase`；需要精确命名时在字段上写
 /// `#[js_name = "..."])`。`Option<T>` 字段在 JS 侧可省略，输出时为空则不写该键。
+///
+/// 可选参数：`deny_unknown_fields`（封闭请求的未知键在边界显式拒绝）。
 #[proc_macro_attribute]
 pub fn object(attr: TokenStream, item: TokenStream) -> TokenStream {
-    if !attr.is_empty() {
-        return syn::Error::new(proc_macro2::Span::call_site(), "`#[object]` 不接受参数").to_compile_error().into();
-    }
+    let deny = match parse_object_args(attr, "object") {
+        Ok(value) => value,
+        Err(error) => return error.to_compile_error().into(),
+    };
     let input = parse_macro_input!(item as DeriveInput);
-    match expand_object(input) {
+    match expand_object(input, deny) {
         Ok(tokens) => retarget(tokens, "wae", &napi_target()).into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -201,16 +204,32 @@ pub fn object(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// 需要精确命名时在字段上写 `#[js_name = "..."]`。`Option<T>` 字段在
 /// JS 侧可省略，输出时为空则不写该键。与 `#[object]` 同时使用即可让
 /// 同一份类型驱动两端转换。
+///
+/// 可选参数：`deny_unknown_fields`（封闭请求的未知键在边界显式拒绝）。
 #[proc_macro_attribute]
 pub fn wasm_object(attr: TokenStream, item: TokenStream) -> TokenStream {
-    if !attr.is_empty() {
-        return syn::Error::new(proc_macro2::Span::call_site(), "`#[wasm_object]` 不接受参数").to_compile_error().into();
-    }
+    let deny = match parse_object_args(attr, "wasm_object") {
+        Ok(value) => value,
+        Err(error) => return error.to_compile_error().into(),
+    };
     let input = parse_macro_input!(item as DeriveInput);
-    match expand_wasm_object(input) {
+    match expand_wasm_object(input, deny) {
         Ok(tokens) => retarget(tokens, "wae_wasm", &wasm_target()).into(),
         Err(error) => error.to_compile_error().into(),
     }
+}
+
+/// 解析对象宏的可选参数：空白或 `deny_unknown_fields`。
+fn parse_object_args(attr: TokenStream, name: &str) -> syn::Result<bool> {
+    let text = attr.to_string();
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(false);
+    }
+    if trimmed == "deny_unknown_fields" {
+        return Ok(true);
+    }
+    Err(syn::Error::new(proc_macro2::Span::call_site(), format!("`#[{name}]` 只接受可选参数 `deny_unknown_fields`")))
 }
 
 /// 把函数包成 WASM 导出，产品 crate 不直接依赖 `wasm-bindgen`。
@@ -1115,7 +1134,7 @@ struct ObjectField {
     optional: bool,
 }
 
-fn expand_object(input: DeriveInput) -> syn::Result<TokenStream2> {
+fn expand_object(input: DeriveInput, deny_unknown_fields: bool) -> syn::Result<TokenStream2> {
     let name = &input.ident;
     if input.generics.params.iter().next().is_some() {
         return Err(syn::Error::new_spanned(&input.generics, "`#[object]` 不支持泛型结构"));
@@ -1197,6 +1216,16 @@ fn expand_object(input: DeriveInput) -> syn::Result<TokenStream2> {
         quote! { <#ty as ::wae::TsType>::declarations(__out); }
     });
     let ts_name = name.to_string();
+    let js_names = collected.iter().map(|field| {
+        let js_name = &field.js_name;
+        quote! { #js_name }
+    });
+    let reject_unknown = if deny_unknown_fields {
+        quote! { ::wae::reject_unknown_fields(__value, &[ #(#js_names),* ])?; }
+    }
+    else {
+        quote! {}
+    };
 
     Ok(quote! {
         #cleaned
@@ -1204,6 +1233,7 @@ fn expand_object(input: DeriveInput) -> syn::Result<TokenStream2> {
         impl ::wae::FromJs for #name {
             fn from_js(__value: ::wae::JsValue) -> ::wae::Result<Self> {
                 let __value = __value.expect_object()?;
+                #reject_unknown
                 Ok(Self {
                     #(#from_fields)*
                 })
@@ -1243,7 +1273,7 @@ fn expand_object(input: DeriveInput) -> syn::Result<TokenStream2> {
 }
 
 /// `#[wasm_object]`：与 [`expand_object`] 读取同一份字段定义，生成 WASM 侧转换。
-fn expand_wasm_object(input: DeriveInput) -> syn::Result<TokenStream2> {
+fn expand_wasm_object(input: DeriveInput, deny_unknown_fields: bool) -> syn::Result<TokenStream2> {
     let name = &input.ident;
     if input.generics.params.iter().next().is_some() {
         return Err(syn::Error::new_spanned(&input.generics, "`#[wasm_object]` 不支持泛型结构"));
@@ -1311,12 +1341,24 @@ fn expand_wasm_object(input: DeriveInput) -> syn::Result<TokenStream2> {
         }
     });
 
+    let js_names = collected.iter().map(|field| {
+        let js_name = &field.js_name;
+        quote! { #js_name }
+    });
+    let reject_unknown = if deny_unknown_fields {
+        quote! { ::wae_wasm::reject_unknown_fields(&__value, &[ #(#js_names),* ])?; }
+    }
+    else {
+        quote! {}
+    };
+
     Ok(quote! {
         #cleaned
 
         impl ::wae_wasm::FromWasm for #name {
             fn from_wasm(__value: ::wae_wasm::JsValue) -> ::wae_wasm::Result<Self> {
                 ::wae_wasm::expect_object(&__value)?;
+                #reject_unknown
                 Ok(Self {
                     #(#from_fields)*
                 })

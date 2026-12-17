@@ -145,6 +145,29 @@ pub fn expect_object(value: &JsValue) -> Result<()> {
     Ok(())
 }
 
+/// 拒绝对象上不在允许清单里的自有可枚举字符串键。
+///
+/// `#[wasm_object(deny_unknown_fields)]` 生成代码用它把封闭请求的未知字段检查
+/// 放到绑定边界：拼错的键显式失败，不静默忽略。
+pub fn reject_unknown_fields(value: &JsValue, allowed: &[&str]) -> Result<()> {
+    if !value.is_object() || Array::is_array(value) {
+        return Err(mismatch("object", value));
+    }
+    let object: Object = value.clone().unchecked_into();
+    let keys = Object::keys(&object);
+    for index in 0..keys.length() {
+        let key = keys.get(index);
+        let Some(name) = key.as_string()
+        else {
+            continue;
+        };
+        if !allowed.iter().any(|allowed| *allowed == name) {
+            return Err(Error::new(format!("unknown field `{name}`")));
+        }
+    }
+    Ok(())
+}
+
 /// 在 JS 对象上写一个命名属性。
 pub fn set_object_field(object: &JsValue, name: &str, value: JsValue) -> Result<()> {
     Reflect::set(object, &JsValue::from_str(name), &value).map_err(js_error)?;

@@ -575,6 +575,22 @@ fn check(status: napi_status) -> Result<()> {
     if status == napi_ok { Ok(()) } else { Err(Error::new(format!("napi status {status}"))) }
 }
 
+/// 拒绝对象上不在允许清单里的可枚举字符串键。
+///
+/// `#[object(deny_unknown_fields)]` 生成代码用它把封闭请求的未知字段检查放到
+/// 绑定边界：拼错的键显式失败，不静默忽略。
+pub fn reject_unknown_fields(value: JsValue, allowed: &[&str]) -> Result<()> {
+    let names = value.property_names()?;
+    let length = names.get_named("length")?.as_f64()? as usize;
+    for index in 0..length {
+        let name = names.element(index as u32)?.as_string()?;
+        if !allowed.iter().any(|allowed| *allowed == name) {
+            return Err(Error::new(format!("unknown field `{name}`")));
+        }
+    }
+    Ok(())
+}
+
 /// 注册 Node addon 导出。通常在 `napi_register_module_v1` 中调用。
 pub fn register_exports(
     env: napi_env,
