@@ -492,6 +492,14 @@ pub fn json_to_js(value: &serde_json::Value) -> Result<JsValue> {
     json_value_to_js(value)
 }
 
+/// 把 JSON 文本解析后写成 JS 值；文本非法时返回 `invalid_json`。
+///
+/// 供导出层消费领域核心的 JSON 文本，而不需要自己依赖 `serde_json`。
+pub fn json_text_to_js(text: &str) -> Result<JsValue> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|error| Error::new(format!("invalid_json: {error}")))?;
+    json_to_js(&value)
+}
+
 /// 把 JS 值读成 `serde_json::Value`；函数、符号等不可表示的值显式失败。
 pub fn js_to_json(value: &JsValue) -> Result<serde_json::Value> {
     json_from_js(value)

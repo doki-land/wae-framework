@@ -472,6 +472,15 @@ pub fn js_to_json(value: JsValue) -> Result<serde_json::Value> {
     from_js_with(value, "", no_math)
 }
 
+/// 把 JSON 文本解析后写入 JS；文本非法时返回 `invalid_json`。
+///
+/// 供导出层消费领域核心的 JSON 文本，而不需要自己依赖 `serde_json`。
+pub fn json_text_to_js(env: Env, text: &str) -> Result<JsValue> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|error| Error::new(format!("invalid_json: {error}")))?;
+    json_to_js(env, &value)
+}
+
 /// 把 JS 请求读成 JSON；`math` 命中的路径必须是 `bigint`。
 ///
 /// `u64` 字段只接受 `bigint`：数字与字符串在进入领域之前就被拒绝，
