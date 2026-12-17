@@ -1,0 +1,13 @@
+[package]
+name = "wae-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "readme.md"
+description = "WAE 桌面宿主：单窗口、静态资源映射、消息队列与事件泵"
+publish = false
+
+[dependencies]
+webview = { workspace = true }

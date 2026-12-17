@@ -10,9 +10,11 @@ description = "WAE Rust 门面库：统一导出 N-API / WebView 与过程宏"
 publish = false
 
 [features]
-default = ["webview", "shell", "audit", "plugins", "harness", "installer"]
+default = ["webview", "shell", "audit", "plugins", "harness", "installer", "desktop"]
 ## 导出 `wae::webview`（后端由 `webview` 门面按编译目标选定）
 webview = ["dep:webview", "dep:wae-webview-assets"]
+## 导出 `wae::desktop`（桌面窗口槽位、静态资源映射与消息泵）
+desktop = ["dep:wae-desktop"]
 ## 导出 `wae::shell`（系统关联程序启动文件）
 shell = ["dep:wae-shell"]
 ## 导出 `wae::audit`（审计记录与查询）
@@ -27,6 +29,7 @@ installer = ["dep:wae-installer"]
 [dependencies]
 wae-napi = { path = "../wae-napi" }
 webview = { workspace = true, optional = true }
+wae-desktop = { path = "../wae-desktop", optional = true }
 wae-webview-assets = { path = "../wae-webview-assets", optional = true }
 wae-shell = { path = "../wae-shell", optional = true }
 wae-audit = { path = "../wae-audit", optional = true }
