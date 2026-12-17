@@ -409,6 +409,36 @@ impl<T: ToWasm> ToWasm for Nullable<T> {
     }
 }
 
+/// 固定长度元组数组：JS 数组必须恰好有 `N` 个元素。
+impl<T: FromWasm, const N: usize> FromWasm for [T; N] {
+    fn from_wasm(value: JsValue) -> Result<Self> {
+        if !Array::is_array(&value) {
+            return Err(Error::new(format!("expected an array of {N}, got {}", describe(&value))));
+        }
+        let array: Array = value.unchecked_into();
+        let length = array.length() as usize;
+        if length != N {
+            return Err(Error::new(format!("expected an array of {N}, got {length} items")));
+        }
+        let mut items = Vec::with_capacity(N);
+        for index in 0..N {
+            let item = array.get(index as u32);
+            items.push(T::from_wasm(item).map_err(|error| Error::index(index as u32, error))?);
+        }
+        Ok(items.try_into().ok().expect("length checked"))
+    }
+}
+
+impl<T: ToWasm, const N: usize> ToWasm for [T; N] {
+    fn to_wasm(self) -> Result<JsValue> {
+        let array = Array::new();
+        for item in self {
+            array.push(&item.to_wasm()?);
+        }
+        Ok(array.into())
+    }
+}
+
 impl<T: FromWasm> FromWasm for Vec<T> {
     fn from_wasm(value: JsValue) -> Result<Self> {
         if !Array::is_array(&value) {

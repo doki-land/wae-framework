@@ -341,6 +341,35 @@ impl<T: ToJs> ToJs for Nullable<T> {
     }
 }
 
+/// 固定长度元组数组：JS 数组必须恰好有 `N` 个元素。
+impl<T: FromJs, const N: usize> FromJs for [T; N] {
+    fn from_js(value: JsValue) -> Result<Self> {
+        if !value.is_array()? {
+            return Err(Error::new(format!("expected an array of {N}, got {}", value.describe())));
+        }
+        let length = value.get_named("length")?.as_f64()? as usize;
+        if length != N {
+            return Err(Error::new(format!("expected an array of {N}, got {length} items")));
+        }
+        let mut items = Vec::with_capacity(N);
+        for index in 0..N {
+            let item = value.element(index as u32)?;
+            items.push(T::from_js(item).map_err(|error| error.context(format!("index {index}")))?);
+        }
+        Ok(items.try_into().ok().expect("length checked"))
+    }
+}
+
+impl<T: ToJs, const N: usize> ToJs for [T; N] {
+    fn to_js(self, env: Env) -> Result<JsValue> {
+        let array = env.array_with_length(N)?;
+        for (index, item) in self.into_iter().enumerate() {
+            array.set_element(index as u32, item.to_js(env)?)?;
+        }
+        Ok(array)
+    }
+}
+
 impl<T: FromJs> FromJs for Vec<T> {
     fn from_js(value: JsValue) -> Result<Self> {
         if !value.is_array()? {
