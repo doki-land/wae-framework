@@ -86,6 +86,17 @@ impl<T: TsType> TsType for Vec<T> {
     }
 }
 
+impl<T: TsType, const N: usize> TsType for [T; N] {
+    fn ts_type() -> String {
+        let item = T::ts_type();
+        format!("[{}]", std::iter::repeat_n(item, N).collect::<Vec<_>>().join(", "))
+    }
+
+    fn declarations(out: &mut Vec<TypeDecl>) {
+        T::declarations(out);
+    }
+}
+
 impl<T: TsType> TsType for std::collections::HashMap<String, T> {
     fn ts_type() -> String {
         format!("Record<string, {}>", T::ts_type())
