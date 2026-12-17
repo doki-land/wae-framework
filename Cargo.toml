@@ -46,8 +46,8 @@ libloading = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # 外部绑定层（boost-binding.rs）：WebView 门面，按完整 rev 钉住
-webview = { git = "https://github.com/oovm/boost-binding.rs.git", rev = "4545fb98d45eec78a3b9ab05ef35c7e2bc65e503" }
-webview-types = { git = "https://github.com/oovm/boost-binding.rs.git", rev = "4545fb98d45eec78a3b9ab05ef35c7e2bc65e503" }
+webview = { git = "https://github.com/oovm/boost-binding.rs.git", rev = "a9cfdc1795a71020800851f4b58b99471d36d18c" }
+webview-types = { git = "https://github.com/oovm/boost-binding.rs.git", rev = "a9cfdc1795a71020800851f4b58b99471d36d18c" }
 
 [profile.release]
 lto = true

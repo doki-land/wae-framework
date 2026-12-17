@@ -111,6 +111,19 @@ pub fn post(message: &str) -> webview::Result<()> {
     })
 }
 
+/// 向页面投递一条带 JSON 元数据的二进制消息；元数据与字节同事件原子到达。
+///
+/// 页面侧监听原生平台的二进制事件（WebView2 为 `sharedbufferreceived`），从
+/// 附加数据的 `metadata` 读取宿主关联信息，直接把 `buffer` 当作字节读取，不需要
+/// Base64 或 JSON 数组中转。平台不支持二进制通道时返回结构化失败；窗口已关闭时
+/// 静默丢弃，与 [`post`] 一致。
+pub fn post_binary(metadata: &str, bytes: &[u8]) -> webview::Result<()> {
+    HOST.with(|slot| match slot.borrow().as_ref() {
+        Some(host) => host.post_binary_with_metadata(bytes, metadata),
+        None => Ok(()),
+    })
+}
+
 /// 关闭窗口并清空消息队列。
 pub fn close() {
     HOST.with(|slot| {
