@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "projects/wae.rs/crates/wae-webview-assets",
     "projects/wae.rs/crates/wae",
     "projects/wae.rs/crates/wae-addon",
     "projects/wae.rs/crates/wae-macros",
@@ -14,6 +15,7 @@ members = [
     "projects/wae.rs/crates/wae-installer",
 ]
 default-members = [
+    "projects/wae.rs/crates/wae-webview-assets",
     "projects/wae.rs/crates/wae",
     "projects/wae.rs/crates/wae-addon",
     "projects/wae.rs/crates/wae-macros",

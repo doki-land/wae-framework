@@ -70,6 +70,14 @@ pub mod webview {
     pub fn open(options: OpenOptions, handler: Box<dyn IpcHandler>) -> Result<WebViewHost> {
         WebViewHost::open(options, handler)
     }
+
+    pub use wae_webview_assets::Asset;
+
+    /// 校验内嵌资源缓存；缺失或损坏时在独立目录重建，再发布完整目录。
+    pub fn materialize_assets(assets: &[Asset]) -> Result<std::path::PathBuf> {
+        let root = std::env::temp_dir().join("wae-webview-assets");
+        wae_webview_assets::materialize(&root, assets).map_err(|error| WebViewError::host(error.code, "materialize", error.message))
+    }
 }
 
 /// `wae::harness`：进程内自动化驱动与 loopback 控制通道（feature `harness`，默认开启）。

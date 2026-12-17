@@ -12,7 +12,7 @@ publish = false
 [features]
 default = ["webview", "shell", "audit", "plugins", "harness", "installer"]
 ## 导出 `wae::webview`（后端由 `webview` 门面按编译目标选定）
-webview = ["dep:webview"]
+webview = ["dep:webview", "dep:wae-webview-assets"]
 ## 导出 `wae::shell`（系统关联程序启动文件）
 shell = ["dep:wae-shell"]
 ## 导出 `wae::audit`（审计记录与查询）
@@ -28,6 +28,7 @@ installer = ["dep:wae-installer"]
 wae-napi = { path = "../wae-napi" }
 wae-macros = { path = "../wae-macros" }
 webview = { workspace = true, optional = true }
+wae-webview-assets = { path = "../wae-webview-assets", optional = true }
 wae-shell = { path = "../wae-shell", optional = true }
 wae-audit = { path = "../wae-audit", optional = true }
 wae-plugins = { path = "../wae-plugins", optional = true }

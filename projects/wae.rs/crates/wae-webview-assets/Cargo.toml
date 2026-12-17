@@ -1,0 +1,9 @@
+[package]
+name = "wae-webview-assets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "WebView 内嵌资源校验与缓存恢复"
+publish = false
