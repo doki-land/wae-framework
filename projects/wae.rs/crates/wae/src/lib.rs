@@ -79,6 +79,29 @@ pub mod webview {
     }
 }
 
+/// `wae::desktop`：桌面窗口宿主（feature `desktop`，默认开启）。
+///
+/// 窗口槽位、静态资源目录映射、页面消息队列与事件泵归本模块；产品主包在
+/// 需要桌面入口时才申请窗口，独立 SDK 与浏览器导出不依赖它。
+///
+/// ```ignore
+/// let opened = wae::desktop::open(wae::desktop::WindowOptions::from_content_dir(dir, "Editor"))?;
+/// loop {
+///     let alive = wae::desktop::pump();
+///     for message in wae::desktop::take_messages() {
+///         // 主包会话处理并回投
+///         wae::desktop::post(&reply)?;
+///     }
+///     if !alive && wae::desktop::take_messages().is_empty() {
+///         break;
+///     }
+/// }
+/// ```
+#[cfg(feature = "desktop")]
+pub mod desktop {
+    pub use wae_desktop::*;
+}
+
 /// `wae::harness`：进程内自动化驱动与 loopback 控制通道（feature `harness`，默认开启）。
 ///
 /// 在真实 WebView 上执行脚本、等待条件、截图与关闭；平台缺少能力时返回结构化
