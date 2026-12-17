@@ -341,6 +341,30 @@ impl<T: ToJs> ToJs for Nullable<T> {
     }
 }
 
+/// 既可省略、也可显式 `null` 的字段：`undefined`、缺失与 `null` 都读作 `None`。
+///
+/// 用于 JS 类型里 `field?: T | null` 的字段；输出 `None` 为 `null`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct NullableField<T>(pub Option<T>);
+
+impl<T: FromJs> FromJs for NullableField<T> {
+    fn from_js(value: JsValue) -> Result<Self> {
+        if value.is_undefined()? || value.type_of()? == crate::sys::napi_null {
+            return Ok(Self(None));
+        }
+        T::from_js(value).map(|inner| Self(Some(inner)))
+    }
+}
+
+impl<T: ToJs> ToJs for NullableField<T> {
+    fn to_js(self, env: Env) -> Result<JsValue> {
+        match self.0 {
+            Some(value) => value.to_js(env),
+            None => env.null(),
+        }
+    }
+}
+
 /// 固定长度元组数组：JS 数组必须恰好有 `N` 个元素。
 impl<T: FromJs, const N: usize> FromJs for [T; N] {
     fn from_js(value: JsValue) -> Result<Self> {

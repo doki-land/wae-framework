@@ -432,6 +432,30 @@ impl<T: ToWasm> ToWasm for Nullable<T> {
     }
 }
 
+/// 既可省略、也可显式 `null` 的字段：`undefined`、缺失与 `null` 都读作 `None`。
+///
+/// 用于 JS 类型里 `field?: T | null` 的字段；输出 `None` 为 `null`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct NullableField<T>(pub Option<T>);
+
+impl<T: FromWasm> FromWasm for NullableField<T> {
+    fn from_wasm(value: JsValue) -> Result<Self> {
+        if value.is_undefined() || value.is_null() {
+            return Ok(Self(None));
+        }
+        T::from_wasm(value).map(|inner| Self(Some(inner)))
+    }
+}
+
+impl<T: ToWasm> ToWasm for NullableField<T> {
+    fn to_wasm(self) -> Result<JsValue> {
+        match self.0 {
+            Some(value) => value.to_wasm(),
+            None => Ok(JsValue::NULL),
+        }
+    }
+}
+
 /// 固定长度元组数组：JS 数组必须恰好有 `N` 个元素。
 impl<T: FromWasm, const N: usize> FromWasm for [T; N] {
     fn from_wasm(value: JsValue) -> Result<Self> {

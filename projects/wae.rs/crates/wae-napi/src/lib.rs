@@ -23,7 +23,8 @@ mod convert;
 mod meta;
 
 pub use convert::{
-    Bytes, FromJs, Json, MathFields, Nullable, ToJs, js_to_json, js_to_json_with, json_text_to_js, json_to_js, json_to_js_with, no_math,
+    Bytes, FromJs, Json, MathFields, Nullable, NullableField, ToJs, js_to_json, js_to_json_with, json_text_to_js, json_to_js, json_to_js_with,
+    no_math,
 };
 pub use meta::{ClassMeta, FunctionMeta, MethodKind, MethodMeta, ParamMeta, TsType, TypeDecl, metadata_json, metadata_json_all};
 
