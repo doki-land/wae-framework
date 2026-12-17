@@ -26,7 +26,6 @@ installer = ["dep:wae-installer"]
 
 [dependencies]
 wae-napi = { path = "../wae-napi" }
-wae-macros = { path = "../wae-macros" }
 webview = { workspace = true, optional = true }
 wae-webview-assets = { path = "../wae-webview-assets", optional = true }
 wae-shell = { path = "../wae-shell", optional = true }

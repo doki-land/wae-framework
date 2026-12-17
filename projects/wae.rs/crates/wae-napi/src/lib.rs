@@ -16,6 +16,9 @@ pub mod sys;
 /// 从宿主进程解析 Node-API 符号（模块初始化时调用一次即可）。
 pub use sys::setup;
 
+/// 目标包自带的导出宏；展开代码指向本 crate，不依赖聚合门面。
+pub use wae_macros::{class, function, object, register_module};
+
 mod convert;
 mod meta;
 

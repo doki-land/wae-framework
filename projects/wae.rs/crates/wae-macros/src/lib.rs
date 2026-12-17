@@ -1,6 +1,8 @@
 //! WAE 过程宏：N-API 函数导出、对象映射与模块注册。
 //!
-//! 生成代码一律通过门面 crate `::wae` / `::wae_wasm` 解析类型与辅助函数。
+//! 生成代码按消费方 `Cargo.toml` 解析目标包：直接依赖 `wae-napi` / `wae-wasm`
+//! 时指向对应的目标包（含重命名依赖），仅依赖聚合门面 `wae` 时指向 `::wae`。
+//! 宏因此不再硬编码聚合门面，目标包可以独立提供宏与运行时。
 //!
 //! 四个宏分工：
 //! - `#[function]`：把 Rust 函数包成 Node-API 回调，并按签名生成类型元数据；
@@ -11,12 +13,149 @@
 //! - `register_module!`：注册导出表，并挂上 `__waeTypes` 元数据。
 
 use proc_macro::TokenStream;
-use proc_macro2::TokenStream as TokenStream2;
+use proc_macro2::{Group, Ident, TokenStream as TokenStream2, TokenTree};
 use quote::{format_ident, quote};
 use syn::{
     Data, DeriveInput, Expr, ExprLit, Fields, FnArg, ItemFn, Lit, Meta, MetaNameValue, Pat, ReturnType, Token, Type, TypePath,
     parse_macro_input,
 };
+
+/// 把生成代码里的旧路径前缀 `::from::` 改写到消费方实际声明的目标包。
+///
+/// 只替换紧跟在 `::` 之后的标识符，用户类型与字段名不受影响。
+fn retarget(tokens: TokenStream2, from: &str, to: &str) -> TokenStream2 {
+    if from == to {
+        return tokens;
+    }
+    let mut out: Vec<TokenTree> = Vec::new();
+    let mut colons = 0usize;
+    for token in tokens {
+        match token {
+            TokenTree::Ident(ident) if ident == from && colons >= 2 => {
+                out.push(TokenTree::Ident(Ident::new(to, ident.span())));
+                colons = 0;
+            }
+            TokenTree::Group(group) => {
+                let inner = retarget(group.stream(), from, to);
+                out.push(TokenTree::Group(Group::new(group.delimiter(), inner)));
+                colons = 0;
+            }
+            TokenTree::Punct(punct) if punct.as_char() == ':' => {
+                colons += 1;
+                out.push(TokenTree::Punct(punct));
+            }
+            other => {
+                colons = 0;
+                out.push(other);
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// 消费方 `Cargo.toml` 里声明的依赖：本地名（extern crate 名）与真实包名。
+///
+/// 只解析依赖表头下的 `键 = 值`；重命名依赖按 `package = "..."` 识别，本地名
+/// 即消费方源码可用的路径。表外内容与注释忽略。
+fn consumer_dependencies() -> Vec<(String, String)> {
+    let Ok(dir) = std::env::var("CARGO_MANIFEST_DIR")
+    else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(std::path::Path::new(&dir).join("Cargo.toml"))
+    else {
+        return Vec::new();
+    };
+    let mut dependencies = Vec::new();
+    let mut in_table = false;
+    let mut pending = String::new();
+    let mut depth = 0i32;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if pending.is_empty() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line.starts_with('[') && line.ends_with(']') {
+                let header = line.trim_matches(|character| character == '[' || character == ']').trim();
+                in_table = header == "dependencies"
+                    || header == "dev-dependencies"
+                    || header == "build-dependencies"
+                    || header.ends_with(".dependencies")
+                    || header.ends_with(".dev-dependencies")
+                    || header.ends_with(".build-dependencies");
+                continue;
+            }
+            if !in_table {
+                continue;
+            }
+        }
+        pending.push_str(line);
+        pending.push(' ');
+        depth += line.chars().fold(0i32, |value, character| match character {
+            '{' | '[' => value + 1,
+            '}' | ']' => value - 1,
+            _ => value,
+        });
+        if depth > 0 {
+            continue;
+        }
+        let entry = std::mem::take(&mut pending);
+        let Some((key, value)) = entry.split_once('=') else {
+            continue;
+        };
+        let local = key.trim().trim_matches('"').replace('-', "_");
+        if local.is_empty() {
+            continue;
+        }
+        let package = declared_package(key.trim().trim_matches('"'), value);
+        dependencies.push((local, package));
+    }
+    dependencies
+}
+
+/// 从依赖值里取 `package = "..."`；没有重命名时返回键名本身。
+fn declared_package(key: &str, value: &str) -> String {
+    let mut offset = 0usize;
+    while let Some(position) = value[offset..].find("package") {
+        let start = offset + position;
+        let boundary = value[..start]
+            .chars()
+            .last()
+            .is_none_or(|character| !character.is_alphanumeric() && character != '_' && character != '-');
+        let rest = value[start + "package".len()..].trim_start();
+        if boundary
+            && let Some(after) = rest.strip_prefix('=')
+            && let Some(quoted) = after.trim_start().strip_prefix('"')
+            && let Some(end) = quoted.find('"')
+        {
+            return quoted[..end].to_owned();
+        }
+        offset = start + "package".len();
+    }
+    key.to_owned()
+}
+
+/// N-API 生成代码引用的目标包名：优先 `wae-napi`，其次聚合门面 `wae`。
+fn napi_target() -> String {
+    let dependencies = consumer_dependencies();
+    if let Some((local, _)) = dependencies.iter().find(|(_, package)| package == "wae-napi") {
+        return local.clone();
+    }
+    if let Some((local, _)) = dependencies.iter().find(|(_, package)| package == "wae") {
+        return local.clone();
+    }
+    "wae_napi".to_owned()
+}
+
+/// WASM 生成代码引用的目标包名：优先 `wae-wasm`。
+fn wasm_target() -> String {
+    let dependencies = consumer_dependencies();
+    if let Some((local, _)) = dependencies.iter().find(|(_, package)| package == "wae-wasm") {
+        return local.clone();
+    }
+    "wae_wasm".to_owned()
+}
 
 /// 把函数包成 Node-API 导出。
 ///
@@ -35,7 +174,7 @@ pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
     };
     let input = parse_macro_input!(item as ItemFn);
     match expand_function(args, input) {
-        Ok(tokens) => tokens.into(),
+        Ok(tokens) => retarget(tokens, "wae", &napi_target()).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -51,7 +190,7 @@ pub fn object(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
     let input = parse_macro_input!(item as DeriveInput);
     match expand_object(input) {
-        Ok(tokens) => tokens.into(),
+        Ok(tokens) => retarget(tokens, "wae", &napi_target()).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -69,7 +208,7 @@ pub fn wasm_object(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
     let input = parse_macro_input!(item as DeriveInput);
     match expand_wasm_object(input) {
-        Ok(tokens) => tokens.into(),
+        Ok(tokens) => retarget(tokens, "wae_wasm", &wasm_target()).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -94,7 +233,7 @@ pub fn wasm_function(attr: TokenStream, item: TokenStream) -> TokenStream {
     };
     let input = parse_macro_input!(item as ItemFn);
     match expand_wasm_function(args, input) {
-        Ok(tokens) => tokens.into(),
+        Ok(tokens) => retarget(tokens, "wae_wasm", &wasm_target()).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -132,7 +271,7 @@ pub fn register_module(input: TokenStream) -> TokenStream {
         quote! { #meta_name }
     });
 
-    quote! {
+    let tokens = quote! {
         /// Node 加载 addon 时调用的入口。
         ///
         /// # Safety
@@ -166,8 +305,8 @@ pub fn register_module(input: TokenStream) -> TokenStream {
                 }
             }
         }
-    }
-    .into()
+    };
+    retarget(tokens, "wae", &napi_target()).into()
 }
 
 /// 把 `fn..., ...; Class, ...` 拆成函数表与类表。
@@ -600,7 +739,7 @@ pub fn class(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
     let input = parse_macro_input!(item as syn::ItemImpl);
     match expand_class(input) {
-        Ok(tokens) => tokens.into(),
+        Ok(tokens) => retarget(tokens, "wae", &napi_target()).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -1273,4 +1412,24 @@ fn returns_result(ty: &Type) -> bool {
         return false;
     };
     path.segments.last().is_some_and(|segment| segment.ident == "Result")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quote::quote;
+
+    #[test]
+    fn retarget_rewrites_generated_crate_paths_only() {
+        let tokens = quote! {
+            fn probe(value: ::wae::JsValue) -> ::wae::Result<::wae::JsValue> {
+                let wae = 1;
+                ::wae::ToJs::to_js(value, wae)
+            }
+        };
+        let text = retarget(tokens, "wae", "wae_napi").to_string();
+        assert!(!text.contains(":: wae ::"), "{text}");
+        assert_eq!(text.matches(":: wae_napi ::").count(), 4, "{text}");
+        assert!(text.contains("let wae = 1"), "{text}");
+    }
 }

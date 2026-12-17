@@ -19,9 +19,8 @@
 
 #![deny(missing_docs)]
 
+pub use wae_napi::{class, function, object, register_module};
 pub use wae_napi::*;
-
-pub use wae_macros::{class, function, object, register_module};
 
 /// `wae::webview`：按编译目标选择 WebView 后端（feature `webview`，默认开启）。
 ///

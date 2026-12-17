@@ -1,0 +1,16 @@
+[package]
+name = "wae-napi-sample"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "readme.md"
+description = "WAE 的最小 N-API 消费包：只依赖 wae-napi，验证目标包独立提供宏与运行时"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wae-napi = { path = "../wae-napi" }

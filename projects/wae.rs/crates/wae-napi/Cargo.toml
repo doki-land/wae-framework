@@ -13,3 +13,4 @@ publish = false
 libloading = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+wae-macros = { path = "../wae-macros" }
