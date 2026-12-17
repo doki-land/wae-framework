@@ -12,6 +12,4 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-js-sys = "=0.3.107"
-wasm-bindgen = "=0.2.130"
 wae-wasm = { path = "../wae-wasm" }

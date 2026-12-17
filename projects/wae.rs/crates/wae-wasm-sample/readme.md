@@ -4,7 +4,9 @@ WAE 的 WASM 值合同样例。与 N-API 侧 `wae-addon` 的 `wideEcho` 共用�
 `u64` 映射 `bigint`，`Bytes` 映射 `Uint8Array`，`Option` 只接受缺失或
 `undefined`，显式 `null` 由 `Nullable` 建模，`HashMap<String, u32>` 只接受
 自有可枚举字符串键且拒绝 `__proto__`，浮点保留特殊值。两侧的字段读取都走
-`#[object]` / `#[wasm_object]` 生成代码，所以字段路径与错误文本同形。
+`#[object]` / `#[wasm_object]` 生成代码，所以字段路径与错误文本同形。导出函数
+用 `#[wasm_function]` 标注，本 crate 只依赖 `wae-wasm`：`wasm-bindgen` 是
+WAE 内部实现与构建工具，不是产品的直接依赖。
 
 ```bash
 wasm-pack build projects/wae.rs/crates/wae-wasm-sample --target web \

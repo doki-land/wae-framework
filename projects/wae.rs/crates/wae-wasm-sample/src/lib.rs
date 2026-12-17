@@ -10,8 +10,7 @@
 
 use std::collections::HashMap;
 
-use wae_wasm::{Bytes, FromWasm, Nullable, ToWasm, wasm_object};
-use wasm_bindgen::prelude::*;
+use wae_wasm::{Bytes, Error, Nullable, wasm_object};
 
 /// 双端共用的嵌套计数对象。
 #[wasm_object]
@@ -48,8 +47,8 @@ struct WideSample {
 }
 
 /// 样例 crate 的版本，用来确认加载的是当前构建。
-#[wasm_bindgen(js_name = "waeContractVersion")]
-pub fn contract_version() -> String {
+#[wae_wasm::wasm_function(js_name = "waeContractVersion")]
+fn contract_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
@@ -57,9 +56,7 @@ pub fn contract_version() -> String {
 ///
 /// 转换失败时返回 `wasm/argument-invalid: <字段路径>: <原因>`，调用方只看
 /// 错误码就能区分协议错误与领域错误。
-#[wasm_bindgen(js_name = "waeWideEcho")]
-pub fn wide_echo(sample: JsValue) -> std::result::Result<JsValue, JsValue> {
-    WideSample::from_wasm(sample)
-        .and_then(|sample| sample.to_wasm())
-        .map_err(|error| JsValue::from_str(&format!("wasm/argument-invalid: {}", error.message())))
+#[wae_wasm::wasm_function(js_name = "waeWideEcho")]
+fn wide_echo(sample: WideSample) -> Result<WideSample, Error> {
+    Ok(sample)
 }

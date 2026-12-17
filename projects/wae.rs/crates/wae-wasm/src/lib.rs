@@ -4,6 +4,10 @@
 //! 映射 `Uint8Array`，窄整数先验有限性与整数性，`Option` 只表示缺失或
 //! `undefined`，显式 `null` 由 `Nullable` 单独建模。本 crate 只映射值，
 //! 数学规则与导出声明仍归应用。
+//!
+//! `#[wasm_function]` 把同一份类型化签名包成 WASM 导出，产品不直接依赖
+//! `wasm-bindgen`；`#[wasm_object]` 与 N-API 的 `#[object]` 读取同一份字段
+//! 定义。
 
 #![deny(missing_docs)]
 
@@ -12,9 +16,17 @@ use std::collections::HashMap;
 use js_sys::{Array, BigInt, Object, Reflect, Uint8Array};
 use wasm_bindgen::JsCast;
 
-pub use wae_macros::wasm_object;
+pub use wae_macros::{wasm_function, wasm_object};
 /// 宿主 JS 值；宏生成的实现直接使用这个类型。
 pub use wasm_bindgen::JsValue;
+
+/// `#[wasm_function]` 生成代码使用的路径；产品不应直接依赖它们。
+#[doc(hidden)]
+pub mod __private {
+    pub use wasm_bindgen;
+    pub use wasm_bindgen::JsValue;
+    pub use wasm_bindgen::prelude::wasm_bindgen as wasm_bindgen_attribute;
+}
 
 /// 转换失败：说明期望什么、实际是什么。
 #[derive(Debug, Clone, PartialEq, Eq)]

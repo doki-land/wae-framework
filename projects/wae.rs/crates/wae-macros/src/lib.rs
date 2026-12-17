@@ -6,6 +6,8 @@
 //! - `#[function]`：把 Rust 函数包成 Node-API 回调，并按签名生成类型元数据；
 //! - `#[object]`：为字段结构生成 `FromJs` / `ToJs` / `TsType`；
 //! - `#[wasm_object]`：为同一份字段结构生成 `FromWasm` / `ToWasm`；
+//! - `#[wasm_function]`：把同一份类型化签名包成 WASM 导出，产品不直接依赖
+//!   `wasm-bindgen`；
 //! - `register_module!`：注册导出表，并挂上 `__waeTypes` 元数据。
 
 use proc_macro::TokenStream;
@@ -67,6 +69,31 @@ pub fn wasm_object(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
     let input = parse_macro_input!(item as DeriveInput);
     match expand_wasm_object(input) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+/// 把函数包成 WASM 导出，产品 crate 不直接依赖 `wasm-bindgen`。
+///
+/// 签名与 [`function`] 的类型化形态一致：参数经 `FromWasm` 读取，返回值经
+/// `ToWasm` 写回；返回 `Result<T, E>` 时错误按 `E: Display` 变成 JS 字符串。
+/// 读取参数的失败文本与 N-API 侧同形：`wasm/argument-invalid: <字段路径>`。
+///
+/// 可选参数：`js_name = "..."`（默认用 Rust 函数标识符原文）。
+///
+/// ```ignore
+/// #[wasm_function(js_name = "wideEcho")]
+/// pub fn wide_echo(sample: WideSample) -> Result<WideSample, Error> { Ok(sample) }
+/// ```
+#[proc_macro_attribute]
+pub fn wasm_function(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let args = match parse_function_args(attr) {
+        Ok(value) => value,
+        Err(error) => return error.to_compile_error().into(),
+    };
+    let input = parse_macro_input!(item as ItemFn);
+    match expand_wasm_function(args, input) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -1165,4 +1192,85 @@ fn expand_wasm_object(input: DeriveInput) -> syn::Result<TokenStream2> {
             }
         }
     })
+}
+
+/// 展开 `#[wasm_function]`：原函数保留，另生成一个 `wasm-bindgen` 包装。
+///
+/// 包装模块只做值转换与错误文本，业务函数保持普通 Rust 签名，因此同一份
+/// 函数既能被 Rust 直接调用，也能被 WASM 导出，产品无需写 `wasm-bindgen`。
+fn expand_wasm_function(args: FunctionArgs, input: ItemFn) -> syn::Result<TokenStream2> {
+    if args.is_async {
+        return Err(syn::Error::new_spanned(&input.sig, "`#[wasm_function]` 不支持 async"));
+    }
+    if !input.sig.generics.params.is_empty() {
+        return Err(syn::Error::new_spanned(&input.sig.generics, "`#[wasm_function]` 不支持泛型函数"));
+    }
+    let ident = input.sig.ident.clone();
+    let js_name = args.js_name.unwrap_or_else(|| ident.to_string());
+    let mut params = Vec::new();
+    let mut converts = Vec::new();
+    let mut calls = Vec::new();
+    for (index, arg) in input.sig.inputs.iter().enumerate() {
+        let FnArg::Typed(pat) = arg
+        else {
+            return Err(syn::Error::new_spanned(arg, "`#[wasm_function]` 不支持 self"));
+        };
+        let ty = &pat.ty;
+        let name = format_ident!("__wae_arg{index}");
+        params.push(quote! { #name: ::wae_wasm::__private::JsValue });
+        converts.push(quote! {
+            let #name = <#ty as ::wae_wasm::FromWasm>::from_wasm(#name).map_err(|error| {
+                ::wae_wasm::__private::JsValue::from_str(&format!("wasm/argument-invalid: {}", error.message()))
+            })?;
+        });
+        calls.push(name);
+    }
+    let call = quote! { super::#ident(#(#calls),*) };
+    let body = match &input.sig.output {
+        ReturnType::Default => quote! {
+            #call;
+            ::std::result::Result::Ok(::wae_wasm::__private::JsValue::UNDEFINED)
+        },
+        ReturnType::Type(_, ty) if returns_result(ty) => quote! {
+            let answer = #call.map_err(|error| {
+                ::wae_wasm::__private::JsValue::from_str(&format!("{}", error))
+            })?;
+            <_ as ::wae_wasm::ToWasm>::to_wasm(answer).map_err(|error| {
+                ::wae_wasm::__private::JsValue::from_str(&error.to_string())
+            })
+        },
+        ReturnType::Type(_, _) => quote! {
+            let answer = #call;
+            <_ as ::wae_wasm::ToWasm>::to_wasm(answer).map_err(|error| {
+                ::wae_wasm::__private::JsValue::from_str(&error.to_string())
+            })
+        },
+    };
+    let module = format_ident!("__wae_wasm_export_{}", ident);
+    Ok(quote! {
+        #input
+
+        #[doc(hidden)]
+        #[allow(non_snake_case)]
+        mod #module {
+            use super::*;
+            use ::wae_wasm::__private::wasm_bindgen;
+            use ::wae_wasm::__private::wasm_bindgen_attribute;
+
+            #[wasm_bindgen_attribute(js_name = #js_name)]
+            pub fn #ident(#(#params),*) -> ::std::result::Result<::wae_wasm::__private::JsValue, ::wae_wasm::__private::JsValue> {
+                #(#converts)*
+                #body
+            }
+        }
+    })
+}
+
+/// 返回类型是否是 `Result<_, _>`。
+fn returns_result(ty: &Type) -> bool {
+    let Type::Path(TypePath { path, .. }) = ty
+    else {
+        return false;
+    };
+    path.segments.last().is_some_and(|segment| segment.ident == "Result")
 }
