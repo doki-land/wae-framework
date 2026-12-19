@@ -58,8 +58,31 @@ struct Ownership {
 static INBOX: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
 static OWNERSHIP: OnceLock<Mutex<Ownership>> = OnceLock::new();
 
+/// 所有者线程持有的窗口宿主；线程退出时自动关闭窗口并释放所有权。
+struct HostSlot {
+    owner: ThreadId,
+    host: Option<WebViewHost>,
+}
+
+impl Drop for HostSlot {
+    fn drop(&mut self) {
+        if let Some(mut host) = self.host.take() {
+            let _ = host.close();
+        }
+        if let Ok(mut state) = ownership().lock() {
+            if state.owner == Some(self.owner) {
+                state.owner = None;
+                state.open = false;
+            }
+        }
+        if let Ok(mut queue) = inbox().lock() {
+            queue.clear();
+        }
+    }
+}
+
 thread_local! {
-    static HOST: RefCell<Option<WebViewHost>> = const { RefCell::new(None) };
+    static HOST: RefCell<Option<HostSlot>> = const { RefCell::new(None) };
 }
 
 fn inbox() -> &'static Mutex<VecDeque<String>> {
@@ -107,14 +130,12 @@ pub fn is_open() -> bool {
         return false;
     }
     if owner {
-        let alive = HOST.with(|slot| slot.borrow().as_ref().is_some_and(WebViewHost::is_alive));
+        let alive = HOST.with(|slot| slot.borrow().as_ref().is_some_and(|slot| slot.host.as_ref().is_some_and(WebViewHost::is_alive)));
         if !alive {
-            clear_owner_thread();
             HOST.with(|slot| {
-                if let Some(mut host) = slot.borrow_mut().take() {
-                    let _ = host.close();
-                }
+                slot.borrow_mut().take();
             });
+            clear_owner_thread();
             return false;
         }
     }
@@ -150,7 +171,7 @@ pub fn open(options: WindowOptions) -> webview::Result<bool> {
     open_options.height = options.height;
     match WebViewHost::open(open_options, Box::new(QueueHandler)) {
         Ok(host) => {
-            HOST.with(|slot| *slot.borrow_mut() = Some(host));
+            HOST.with(|slot| *slot.borrow_mut() = Some(HostSlot { owner: current, host: Some(host) }));
             Ok(true)
         }
         Err(error) => {
@@ -168,16 +189,14 @@ pub fn pump() -> bool {
         return is_open();
     }
     let alive = HOST.with(|slot| match slot.borrow_mut().as_mut() {
-        Some(host) => host.pump(),
+        Some(slot) => slot.host.as_mut().is_some_and(WebViewHost::pump),
         None => false,
     });
     if !alive {
-        clear_owner_thread();
         HOST.with(|slot| {
-            if let Some(mut host) = slot.borrow_mut().take() {
-                let _ = host.close();
-            }
+            slot.borrow_mut().take();
         });
+        clear_owner_thread();
     }
     alive
 }
@@ -200,7 +219,7 @@ pub fn post(message: &str) -> webview::Result<()> {
     if !current_owner() {
         return Ok(());
     }
-    HOST.with(|slot| match slot.borrow().as_ref() {
+    HOST.with(|slot| match slot.borrow().as_ref().and_then(|slot| slot.host.as_ref()) {
         Some(host) => host.post_message(message),
         None => Ok(()),
     })
@@ -216,7 +235,7 @@ pub fn post_binary(metadata: &str, bytes: &[u8]) -> webview::Result<()> {
     if !current_owner() {
         return Ok(());
     }
-    HOST.with(|slot| match slot.borrow().as_ref() {
+    HOST.with(|slot| match slot.borrow().as_ref().and_then(|slot| slot.host.as_ref()) {
         Some(host) => host.post_binary_with_metadata(bytes, metadata),
         None => Ok(()),
     })
@@ -228,9 +247,7 @@ pub fn close() {
         return;
     }
     HOST.with(|slot| {
-        if let Some(mut host) = slot.borrow_mut().take() {
-            let _ = host.close();
-        }
+        slot.borrow_mut().take();
     });
     if let Ok(mut state) = ownership().lock() {
         if state.owner == Some(std::thread::current().id()) {
