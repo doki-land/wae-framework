@@ -9,8 +9,14 @@ readme = "readme.md"
 description = "自研薄 Node-API 绑定（dyn-symbols，无 napi-rs）"
 publish = false
 
+[features]
+default = []
+## 可选桌面窗口注册：随同一 `.node` 链接窗口宿主，加载模块本身不创建窗口
+desktop = ["dep:wae-desktop"]
+
 [dependencies]
 libloading = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 wae-macros = { path = "../wae-macros" }
+wae-desktop = { path = "../wae-desktop", optional = true }

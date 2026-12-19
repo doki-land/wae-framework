@@ -16,6 +16,16 @@ pub mod sys;
 /// 从宿主进程解析 Node-API 符号（模块初始化时调用一次即可）。
 pub use sys::setup;
 
+/// 可选桌面窗口宿主（feature `desktop`）。
+///
+/// 打开模块本身不创建窗口、设备或事件线程；只有显式调用 [`desktop::open`]
+/// 才会申请唯一窗口。单窗口所有权与消息队列归本模块所有，跨 Worker 的打开、
+/// 投递和关闭请求不会影响所有者。
+#[cfg(feature = "desktop")]
+pub mod desktop {
+    pub use wae_desktop::*;
+}
+
 /// 目标包自带的导出宏；展开代码指向本 crate，不依赖聚合门面。
 pub use wae_macros::{class, function, object, register_module};
 
